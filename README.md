@@ -4,7 +4,7 @@ Phase 1 prototype of a local sales workspace. It runs on this machine, uses fict
 
 ## Requirements
 
-- Python 3.11 or newer
+- Python 3.10 or newer
 - Node.js 20 or newer (used once, to build the dashboard)
 
 ## Run
@@ -15,7 +15,7 @@ From the repository root:
 python3 main.py
 ```
 
-If `python` on your PATH is Python 3.11 or newer, `python main.py` does the same thing.
+If `python` on your PATH is Python 3.10 or newer, `python main.py` does the same thing.
 
 The first launch:
 
