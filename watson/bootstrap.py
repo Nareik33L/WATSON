@@ -11,9 +11,9 @@ from pathlib import Path
 
 
 def ensure_runtime(root: Path) -> None:
-    if sys.version_info < (3, 11):
+    if sys.version_info < (3, 10):
         raise SystemExit(
-            f"Python 3.11 or newer is required. This interpreter is {sys.version.split()[0]}."
+            f"Python 3.10 or newer is required. This interpreter is {sys.version.split()[0]}."
         )
     venv_py = _venv_python(root)
     if Path(sys.executable).resolve() != venv_py.resolve():
