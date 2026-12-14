@@ -21,6 +21,7 @@ NAV_LABELS = [
     "Files & Reports",
     "Activity",
     "Integrations",
+    "HubSpot",
     "Settings",
 ]
 
@@ -257,14 +258,18 @@ def test_server_refuses_a_public_bind():
 def test_services_do_not_call_out():
     banned = ("httpx", "requests", "socket", "smtplib", "openai", "anthropic")
     root = Path(__file__).resolve().parents[1] / "watson" / "services"
-    local_client = root / "ai" / "ollama.py"
+    local_clients = {root / "ai" / "ollama.py", root / "hubspot" / "client.py"}
     for path in root.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in banned:
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
         if "urllib" in text:
-            assert path == local_client, f"{path.relative_to(root)} mentions urllib"
-    client_source = local_client.read_text(encoding="utf-8")
+            assert path in local_clients, f"{path.relative_to(root)} mentions urllib"
+    client_source = (root / "ai" / "ollama.py").read_text(encoding="utf-8")
+    hubspot_source = (root / "hubspot" / "client.py").read_text(encoding="utf-8")
+    assert "method=\"GET\"" in hubspot_source
+    for word in ("POST", "PUT", "PATCH", "DELETE"):
+        assert word not in hubspot_source
     assert "/api/pull" not in client_source
     assert "openai" not in client_source
     assert "anthropic" not in client_source

@@ -29,13 +29,22 @@ def migrate(engine: Engine) -> None:
             )
         )
         applied = {row[0] for row in connection.execute(text("SELECT version FROM schema_migrations"))}
-        if "001_initial" in applied:
-            log.info("Migrations current at 001_initial")
-            return
-        log.info("Applying migration 001_initial")
-        Base.metadata.create_all(connection)
-        connection.execute(
-            text("INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)"),
-            {"version": "001_initial", "applied_at": datetime.now(timezone.utc).isoformat()},
-        )
-        log.info("Migration 001_initial applied")
+        if "001_initial" not in applied:
+            log.info("Applying migration 001_initial")
+            Base.metadata.create_all(connection)
+            _record(connection, "001_initial")
+            log.info("Migration 001_initial applied")
+        if "002_hubspot" not in applied:
+            log.info("Applying migration 002_hubspot")
+            Base.metadata.create_all(connection)
+            _record(connection, "002_hubspot")
+            log.info("Migration 002_hubspot applied")
+        else:
+            log.info("Migrations current at 002_hubspot")
+
+
+def _record(connection, version: str) -> None:
+    connection.execute(
+        text("INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)"),
+        {"version": version, "applied_at": datetime.now(timezone.utc).isoformat()},
+    )

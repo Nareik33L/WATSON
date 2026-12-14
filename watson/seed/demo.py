@@ -72,11 +72,15 @@ def seed_demo(session: Session) -> bool:
 
 
 def reset_demo(session: Session) -> None:
+    from watson.dal.queries import get_setting
+    from watson.services.hubspot.token import TOKEN_KEY
+
     org = session.get(Organisation, DEMO_ORG_ID)
     if org is not None and org.data_origin != "demo":
         from watson.errors import AppError
 
         raise AppError(409, "Refusing to reset a workspace that is not demo data.")
+    saved_token = get_setting(session, DEMO_ORG_ID, TOKEN_KEY, "")
     for model in WIPE_ORDER:
         if model is Organisation:
             session.execute(delete(model).where(model.id == DEMO_ORG_ID))
@@ -84,6 +88,15 @@ def reset_demo(session: Session) -> None:
             session.execute(delete(model).where(model.organisation_id == DEMO_ORG_ID))
     session.flush()
     _load(session)
+    if saved_token:
+        session.add(
+            Setting(
+                id="set_hubspot_token",
+                organisation_id=DEMO_ORG_ID,
+                key=TOKEN_KEY,
+                value=saved_token,
+            )
+        )
 
 
 def _day(offset: int) -> date:
@@ -691,7 +704,7 @@ def _integrations() -> list[Integration]:
     rows = [
         ("intg_outlook", "outlook", "Microsoft Outlook", "Email metadata and calendar meetings. Bodies and threads are not stored.", -26),
         ("intg_gong", "gong", "Gong", "Call metadata. A later phase may process a transcript temporarily. Recordings are not stored.", -20),
-        ("intg_hubspot", "hubspot", "HubSpot", "CRM reference for companies, contacts, and deals. Updates need approval and are not live.", -14),
+        ("intg_hubspot", "hubspot", "HubSpot", "Read-only CRM copy. A token saved in Settings lets Refresh fetch live records. Nothing is written back.", -14),
         ("intg_excel", "excel", "Excel", "Workbook inspection is a later phase. An original file is never overwritten.", -8),
         ("intg_calendly", "calendly", "Calendly", "Booking metadata. Questionnaires and raw payloads are not stored.", -3),
     ]

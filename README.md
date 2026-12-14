@@ -45,9 +45,11 @@ The dashboard starts when no local model is running. It does not download one. I
 
 ## What you can do
 
-The sidebar covers Overview, Daily Briefing, Deals, Customers, Commitments, Approvals, Forecast, Files & Reports, Activity, Integrations, and Settings.
+The sidebar covers Overview, Daily Briefing, Deals, Customers, Commitments, Approvals, Forecast, Files & Reports, Activity, Integrations, HubSpot, and Settings.
 
-Filters for date, owner, pipeline, region, business unit, product, customer, opportunity, and stage are shared across the portfolio views. Open a customer or a deal for the people, commitments, and timeline. The Approvals page can approve, reject, edit, or defer. Those decisions are stored in the local database and do not leave the machine. Integrations can be refreshed; the refresh writes a local log and fetches nothing.
+Filters for date, owner, pipeline, region, business unit, product, customer, opportunity, and stage are shared across the portfolio views. Open a customer or a deal for the people, commitments, and timeline. The Approvals page can approve, reject, edit, or defer. Those decisions are stored in the local database and do not leave the machine.
+
+HubSpot is optional and read-only. Save a private app token in Settings on this machine. It is not shown again and it is not sent to an AI service. Refresh on the HubSpot page copies contacts, companies, deals, stages, values, close dates, forecast categories, owners, and associations into a local snapshot. If no token is saved, the dashboard still starts and says HubSpot is not connected. The fictional Helios portfolio stays on the other pages. Nothing is written back to HubSpot. Outlook, Gong, Excel, and Calendly stay simulated.
 
 Everything on screen is labelled demo data. Stored forecast figures stay simulated placeholders. When you choose an installed local model, the overview, forecast, and opportunity pages also show an answer from that model. If nothing is running, those lines say so and the rest of the dashboard still works.
 
@@ -70,7 +72,7 @@ The dashboard build is `npm run build` inside `frontend/`.
 
 ## What this phase does not do
 
-- No live integrations and no outbound email.
+- No outbound email. Outlook, Gong, Excel, and Calendly are not live. HubSpot is read-only and only runs when you refresh.
 - No external AI API. The local model client refuses any host other than this machine and never downloads a model.
 - No encryption. The SQLite file holds fictional data only.
 - No sign-in. Actions are recorded as Alex Harrington, the demo user.

@@ -24,6 +24,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
       { to: "/files", label: "Files & Reports", icon: "files" },
       { to: "/activity", label: "Activity", icon: "activity" },
       { to: "/integrations", label: "Integrations", icon: "integrations" },
+      { to: "/hubspot", label: "HubSpot", icon: "hubspot" },
       { to: "/settings", label: "Settings", icon: "settings" },
     ],
   },

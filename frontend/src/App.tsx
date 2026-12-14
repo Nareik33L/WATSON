@@ -10,6 +10,7 @@ import { DealDetail } from "@/pages/DealDetail";
 import { Deals } from "@/pages/Deals";
 import { FilesPage } from "@/pages/Files";
 import { Forecast } from "@/pages/Forecast";
+import { HubSpotPage } from "@/pages/HubSpot";
 import { Integrations } from "@/pages/Integrations";
 import { Overview } from "@/pages/Overview";
 import { SettingsPage } from "@/pages/Settings";
@@ -31,6 +32,7 @@ export function App() {
           <Route path="files" element={<FilesPage />} />
           <Route path="activity" element={<ActivityPage />} />
           <Route path="integrations" element={<Integrations />} />
+          <Route path="hubspot" element={<HubSpotPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<p className="text-sm text-muted">That page is not in the command centre.</p>} />
         </Route>

@@ -6,8 +6,9 @@ commitment, approval, and source reference, plus the thin service tables
 (integration, sync, audit, file, intelligence).
 
 Every business row carries organisation_id so a later tenant split does not
-require a new shape. data_origin is 'demo' or 'live'. This prototype writes
-only demo.
+require a new shape. data_origin is 'demo' for the fictional portfolio and
+'hubspot' for the read-only snapshot tables below. Those snapshot tables do
+not use foreign keys, so resetting the demo portfolio leaves them in place.
 """
 
 from datetime import date, datetime
@@ -324,3 +325,112 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
     __table_args__ = (UniqueConstraint("organisation_id", "key", name="uq_setting_org_key"),)
+
+
+class HubSpotOwner(Base):
+    __tablename__ = "hubspot_owners"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    external_id: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "external_id", name="uq_hs_owner"),)
+
+
+class HubSpotStage(Base):
+    __tablename__ = "hubspot_stages"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    pipeline_id: Mapped[str] = mapped_column(String(40), default="")
+    pipeline: Mapped[str] = mapped_column(String(200), default="")
+    external_id: Mapped[str] = mapped_column(String(40))
+    label: Mapped[str] = mapped_column(String(200), default="")
+    display_order: Mapped[int] = mapped_column(Integer, default=0)
+    probability: Mapped[str] = mapped_column(String(16), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "pipeline_id", "external_id", name="uq_hs_stage"),)
+
+
+class HubSpotCompany(Base):
+    __tablename__ = "hubspot_companies"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    external_id: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200), default="")
+    domain: Mapped[str] = mapped_column(String(200), default="")
+    industry: Mapped[str] = mapped_column(String(120), default="")
+    owner_external_id: Mapped[str] = mapped_column(String(40), default="")
+    owner_name: Mapped[str] = mapped_column(String(200), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "external_id", name="uq_hs_company"),)
+
+
+class HubSpotContact(Base):
+    __tablename__ = "hubspot_contacts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    external_id: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    phone: Mapped[str] = mapped_column(String(64), default="")
+    title: Mapped[str] = mapped_column(String(200), default="")
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    owner_external_id: Mapped[str] = mapped_column(String(40), default="")
+    owner_name: Mapped[str] = mapped_column(String(200), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "external_id", name="uq_hs_contact"),)
+
+
+class HubSpotDeal(Base):
+    __tablename__ = "hubspot_deals"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    external_id: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(240), default="")
+    stage_id: Mapped[str] = mapped_column(String(40), default="")
+    stage: Mapped[str] = mapped_column(String(200), default="")
+    pipeline_id: Mapped[str] = mapped_column(String(40), default="")
+    pipeline: Mapped[str] = mapped_column(String(200), default="")
+    amount: Mapped[str] = mapped_column(String(40), default="")
+    currency: Mapped[str] = mapped_column(String(8), default="")
+    close_date: Mapped[str] = mapped_column(String(32), default="")
+    forecast_category: Mapped[str] = mapped_column(String(64), default="")
+    owner_external_id: Mapped[str] = mapped_column(String(40), default="")
+    owner_name: Mapped[str] = mapped_column(String(200), default="")
+    probability: Mapped[str] = mapped_column(String(16), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "external_id", name="uq_hs_deal"),)
+
+
+class HubSpotAssociation(Base):
+    __tablename__ = "hubspot_associations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    from_kind: Mapped[str] = mapped_column(String(16))
+    from_external_id: Mapped[str] = mapped_column(String(40))
+    to_kind: Mapped[str] = mapped_column(String(16))
+    to_external_id: Mapped[str] = mapped_column(String(40))
+    data_origin: Mapped[str] = mapped_column(String(16), default="hubspot")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "from_kind",
+            "from_external_id",
+            "to_kind",
+            "to_external_id",
+            name="uq_hs_association",
+        ),
+    )

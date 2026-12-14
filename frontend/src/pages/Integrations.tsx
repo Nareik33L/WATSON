@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button, Card, ErrorNote, Loading, Notice, PageHeader, Pill } from "@/components/ui";
 import { sendJson } from "@/lib/api";
 import { formatWhen } from "@/lib/format";
@@ -68,17 +69,20 @@ export function Integrations() {
           <Card key={item.id}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">{item.name}</h2>
-              <Pill tone="warn">Simulated</Pill>
+              <Pill tone={item.key === "hubspot" && item.connected ? "good" : "warn"}>{item.key === "hubspot" ? (item.connected ? "Read only" : "Not connected") : "Simulated"}</Pill>
             </div>
             <p className="mt-2 text-sm text-muted">{item.summary}</p>
             <dl className="mt-3 space-y-1 text-xs text-muted">
               <div>Connected: {item.connected ? "yes" : "no"}</div>
-              <div>Last simulated run: {formatWhen(item.last_sync_at)}</div>
+              <div>{item.key === "hubspot" ? "Last refresh" : "Last simulated run"}: {formatWhen(item.last_sync_at)}</div>
               <div>Records fetched: {item.records_seen}</div>
             </dl>
-            <Button className="mt-3" disabled={busy === item.key} onClick={() => void refresh(item.key)}>
-              {busy === item.key ? "Refreshing…" : "Refresh"}
-            </Button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button disabled={busy === item.key} onClick={() => void refresh(item.key)}>
+                {busy === item.key ? "Refreshing…" : item.key === "hubspot" ? "Refresh from HubSpot" : "Refresh"}
+              </Button>
+              {item.key === "hubspot" ? <Link to="/hubspot" className="inline-flex h-9 items-center text-sm text-accent hover:underline">Open live records</Link> : null}
+            </div>
           </Card>
         ))}
       </div>
