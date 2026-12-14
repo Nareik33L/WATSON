@@ -261,6 +261,19 @@ def test_services_do_not_call_out():
             assert word not in text, f"{path.name} mentions {word}"
 
 
+def test_failed_install_includes_pip_output(tmp_path: Path):
+    import sys
+
+    from watson.bootstrap import _install
+
+    (tmp_path / "requirements.txt").write_text("not a requirement ====\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as caught:
+        _install(Path(sys.executable), tmp_path)
+    message = str(caught.value)
+    assert "Could not install Python dependencies" in message
+    assert "Invalid requirement" in message
+
+
 def test_navigation_labels_exist():
     sidebar = (ROOT / "frontend" / "src" / "components" / "layout" / "nav.ts").read_text(encoding="utf-8")
     for label in NAV_LABELS:
