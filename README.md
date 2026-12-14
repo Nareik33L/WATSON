@@ -1,6 +1,6 @@
 # Sales Command Centre
 
-Phase 1 prototype of a local sales workspace. It runs on this machine, uses fictional demo data, and does not call Outlook, Gong, HubSpot, Excel, Calendly, or any AI service.
+Local sales workspace. It runs on this machine, uses fictional demo data, and does not call Outlook, Gong, HubSpot, Excel, Calendly, or any external AI service. A local model is optional.
 
 ## Requirements
 
@@ -39,7 +39,9 @@ python3 main.py --log-level DEBUG
 
 The server only binds to `127.0.0.1`, `localhost`, or `::1`. A public host is refused.
 
-Optional overrides live in `config/local.yaml` (gitignored). Copy values from `config/default.yaml`. Environment variables `WATSON_HOST`, `WATSON_PORT`, `WATSON_DATABASE`, `WATSON_LOG_LEVEL`, and `WATSON_NO_BROWSER=1` override the file.
+Optional overrides live in `config/local.yaml` (gitignored). Copy values from `config/default.yaml`. Environment variables `WATSON_HOST`, `WATSON_PORT`, `WATSON_DATABASE`, `WATSON_LOG_LEVEL`, `WATSON_NO_BROWSER=1`, `WATSON_OLLAMA_URL`, and `WATSON_OLLAMA_MODEL` override the file.
+
+The dashboard starts when no local model is running. It does not download one. If Ollama is already running on this machine, Settings lists the models it has installed and you choose one. The default address is `http://127.0.0.1:11434`. Only loopback addresses are accepted.
 
 ## What you can do
 
@@ -47,7 +49,7 @@ The sidebar covers Overview, Daily Briefing, Deals, Customers, Commitments, Appr
 
 Filters for date, owner, pipeline, region, business unit, product, customer, opportunity, and stage are shared across the portfolio views. Open a customer or a deal for the people, commitments, and timeline. The Approvals page can approve, reject, edit, or defer. Those decisions are stored in the local database and do not leave the machine. Integrations can be refreshed; the refresh writes a local log and fetches nothing.
 
-Everything on screen is labelled demo data. Forecast adjustments and other “AI” lines are simulated placeholders. No model is called.
+Everything on screen is labelled demo data. Stored forecast figures stay simulated placeholders. When you choose an installed local model, the overview, forecast, and opportunity pages also show an answer from that model. If nothing is running, those lines say so and the rest of the dashboard still works.
 
 ## Tests
 
@@ -69,8 +71,6 @@ The dashboard build is `npm run build` inside `frontend/`.
 ## What this phase does not do
 
 - No live integrations and no outbound email.
-- No Ollama and no external AI API.
+- No external AI API. The local model client refuses any host other than this machine and never downloads a model.
 - No encryption. The SQLite file holds fictional data only.
 - No sign-in. Actions are recorded as Alex Harrington, the demo user.
-
-Phase 2, not started here, is the local AI foundation: a local model, an AI service abstraction, structured outputs, and processing limits. It stays off external AI APIs.

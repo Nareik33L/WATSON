@@ -36,6 +36,8 @@ def client(tmp_path: Path):
         root=ROOT,
         frontend_dist=ROOT / "frontend" / "dist",
         config_files=[],
+        ollama_url="http://127.0.0.1:9",
+        ollama_model="",
     )
     app = create_app(settings)
     with TestClient(app) as test_client:
@@ -253,12 +255,19 @@ def test_server_refuses_a_public_bind():
 
 
 def test_services_do_not_call_out():
-    banned = ("httpx", "requests", "urllib", "socket", "smtplib", "ollama", "openai", "anthropic")
+    banned = ("httpx", "requests", "socket", "smtplib", "openai", "anthropic")
     root = Path(__file__).resolve().parents[1] / "watson" / "services"
-    for path in root.glob("*.py"):
+    local_client = root / "ai" / "ollama.py"
+    for path in root.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in banned:
-            assert word not in text, f"{path.name} mentions {word}"
+            assert word not in text, f"{path.relative_to(root)} mentions {word}"
+        if "urllib" in text:
+            assert path == local_client, f"{path.relative_to(root)} mentions urllib"
+    client_source = local_client.read_text(encoding="utf-8")
+    assert "/api/pull" not in client_source
+    assert "openai" not in client_source
+    assert "anthropic" not in client_source
 
 
 def test_failed_install_includes_pip_output(tmp_path: Path):

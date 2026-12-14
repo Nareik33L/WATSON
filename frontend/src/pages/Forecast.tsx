@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { FilterBar } from "@/components/FilterBar";
+import { LocalModelNotice } from "@/components/LocalModel";
 import { Card, ErrorNote, Loading, Notice, PageHeader, Pill } from "@/components/ui";
 import { withQuery } from "@/lib/api";
 import { gbp, gbpCompact, monthLabel } from "@/lib/format";
 import { useFilters } from "@/lib/filters";
+import type { LocalModel } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 interface ForecastPayload {
@@ -24,6 +26,7 @@ interface ForecastPayload {
   by_stage: { stage: string; value: number; crm_weighted: number; simulated: number; count: number }[];
   by_month: { month: string; value: number; crm_weighted: number; simulated: number; count: number }[];
   discrepancies: { id: string; name: string; customer_name: string; crm_probability: number; simulated_probability: number | null; gap: number | null; note: string }[];
+  local_model?: LocalModel;
   largest_markdowns: { customer_name: string; name: string }[];
 }
 
@@ -39,6 +42,7 @@ export function Forecast() {
     <div>
       <PageHeader title="Forecast" description="Every figure on this page is fictional demo data. The adjusted series is a simulated placeholder." />
       <div className="mb-4"><Notice>{data.disclaimer} The series is labelled {data.label.toLowerCase()}.</Notice></div>
+      <LocalModelNotice status={data.local_model} />
       <FilterBar />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Scenario label="CRM weighted" value={data.totals.crm_weighted} hint="Value × CRM probability" />

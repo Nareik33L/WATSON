@@ -1,6 +1,6 @@
 """HTTP routes. They stay thin: read models for pages, services for decisions."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from watson.api.deps import filter_params, get_db
@@ -32,6 +32,8 @@ from watson.readmodels import (
 )
 from watson.seed.demo import reset_demo
 from watson.services.actor import current_actor
+from watson.services.ai import assess_deal, portfolio_note, status_for
+from watson.services.ai.pipeline import save_model, selected_model
 from watson.services.approval import RESULT_NOTE, decide
 from watson.services.audit import record
 from watson.services.commitments import create_commitment, update_commitment
@@ -49,8 +51,9 @@ def get_health(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/meta")
-def get_meta(db: Session = Depends(get_db)) -> dict:
-    return meta(db, current_organisation_id())
+def get_meta(request: Request, db: Session = Depends(get_db)) -> dict:
+    payload = meta(db, current_organisation_id())
+    return _with_local_model(payload, status_for(db, request.app.state.settings))
 
 
 @router.get("/filters")
@@ -60,10 +63,12 @@ def get_filters(db: Session = Depends(get_db)) -> dict:
 
 @router.get("/overview")
 def get_overview(
+    request: Request,
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
 ) -> dict:
-    return overview(db, current_organisation_id(), portfolio)
+    payload = overview(db, current_organisation_id(), portfolio)
+    return _with_local_model(payload, status_for(db, request.app.state.settings))
 
 
 @router.get("/briefing")
@@ -86,11 +91,11 @@ def get_deals(
 
 
 @router.get("/deals/{deal_id}")
-def get_deal(deal_id: str, db: Session = Depends(get_db)) -> dict:
+def get_deal(deal_id: str, request: Request, db: Session = Depends(get_db)) -> dict:
     payload = deal_detail(db, current_organisation_id(), deal_id)
     if payload is None:
         raise AppError(404, "That opportunity is not in the demo portfolio.")
-    return payload
+    return _with_local_model(payload, assess_deal(db, request.app.state.settings, payload["deal"]))
 
 
 @router.get("/customers")
@@ -187,10 +192,16 @@ def post_decision(approval_id: str, body: DecisionIn, db: Session = Depends(get_
 
 @router.get("/forecast")
 def get_forecast(
+    request: Request,
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
 ) -> dict:
-    return forecast(db, current_organisation_id(), portfolio)
+    payload = forecast(db, current_organisation_id(), portfolio)
+    settings = request.app.state.settings
+    current = status_for(db, settings)
+    if current["state"] == "ready":
+        current = portfolio_note(db, settings, payload.get("discrepancies") or [])
+    return _with_local_model(payload, current)
 
 
 @router.get("/files")
@@ -224,29 +235,48 @@ def post_refresh(key: str, db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/settings")
-def get_settings(db: Session = Depends(get_db)) -> dict:
-    return settings_payload(db, current_organisation_id(), _database_name(db))
+def get_settings(request: Request, db: Session = Depends(get_db)) -> dict:
+    return _settings(request, db)
+
+
+@router.get("/ai/status")
+def get_ai_status(request: Request, db: Session = Depends(get_db)) -> dict:
+    return status_for(db, request.app.state.settings)
 
 
 @router.patch("/settings")
-def patch_settings(body: SettingsPatch, db: Session = Depends(get_db)) -> dict:
+def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(get_db)) -> dict:
     org_id = current_organisation_id()
     actor_id, actor = current_actor(db)
-    save_poll_interval(db, org_id, body.poll_interval_minutes)
-    record(
-        db,
-        organisation_id=org_id,
-        actor=actor,
-        actor_user_id=actor_id,
-        action="update",
-        entity_type="setting",
-        entity_id="poll_interval_minutes",
-        detail=(
-            f"Poll interval stored as {body.poll_interval_minutes} minutes. "
-            "Polling is not running."
-        ),
-    )
-    return settings_payload(db, org_id, _database_name(db))
+    settings = request.app.state.settings
+    if body.poll_interval_minutes is not None:
+        save_poll_interval(db, org_id, body.poll_interval_minutes)
+        record(
+            db,
+            organisation_id=org_id,
+            actor=actor,
+            actor_user_id=actor_id,
+            action="update",
+            entity_type="setting",
+            entity_id="poll_interval_minutes",
+            detail=(
+                f"Poll interval stored as {body.poll_interval_minutes} minutes. "
+                "Polling is not running."
+            ),
+        )
+    if body.model is not None:
+        chosen = save_model(db, org_id, settings, body.model)
+        record(
+            db,
+            organisation_id=org_id,
+            actor=actor,
+            actor_user_id=actor_id,
+            action="update",
+            entity_type="setting",
+            entity_id="ollama_model",
+            detail=f"Local model set to {chosen or 'none'}. No model was downloaded.",
+        )
+    return _settings(request, db)
 
 
 @router.post("/demo/reset")
@@ -303,6 +333,40 @@ def _approval(db: Session, approval_id: str) -> Approval:
     if approval is None or approval.organisation_id != current_organisation_id():
         raise AppError(404, "Approval not found.")
     return approval
+
+
+def _settings(request: Request, db: Session) -> dict:
+    org_id = current_organisation_id()
+    payload = settings_payload(db, org_id, _database_name(db))
+    settings = request.app.state.settings
+    payload["ollama_model"] = selected_model(db, settings)
+    return _with_local_model(payload, status_for(db, settings))
+
+
+def _with_local_model(payload: dict, status: dict) -> dict:
+    payload["local_model"] = status
+    note = _local_note(status)
+    if note and "disclaimer" in payload and note not in payload["disclaimer"]:
+        text = payload["disclaimer"]
+        if status["state"] != "not_running" and "No AI model is running." in text:
+            text = text.replace("No AI model is running.", note)
+        else:
+            text = f"{text} {note}"
+        payload["disclaimer"] = text.strip()
+    return payload
+
+
+def _local_note(status: dict) -> str:
+    state = status.get("state")
+    if state == "not_running":
+        return "No local model is running. The dashboard still works, and no model was downloaded."
+    if state == "choose":
+        return "Choose an installed local model in Settings. Nothing will be downloaded."
+    if state in {"ready", "result"} and status.get("model"):
+        return f"Using the local model {status['model']}. Nothing left this machine."
+    if state in {"model_missing", "refused", "error"}:
+        return str(status.get("message") or "")
+    return ""
 
 
 def _database_name(db: Session) -> str:

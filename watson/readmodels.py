@@ -525,6 +525,7 @@ def settings_payload(session: Session, org_id: str, database_name: str) -> dict:
         "privacy": [
             "The server binds to localhost only.",
             "No customer data is sent to an external AI service.",
+            "A local model is optional. Settings lists models already on this machine and does not download one.",
             "Approvals are saved locally and do not call Outlook, Gong, HubSpot, Excel, or Calendly.",
             "Full email bodies, transcripts, recordings, and raw workbooks are not stored.",
             "This prototype does not ask you to sign in. Actions are recorded as Alex Harrington, the demo user.",

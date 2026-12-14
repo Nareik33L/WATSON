@@ -85,7 +85,7 @@ export function Sidebar({
           </div>
         ))}
       </nav>
-      <div className="border-t border-white/10 px-4 py-3 text-[11px] text-[#9fb4cc]">Phase 1 · Local only · No model</div>
+      <div className="border-t border-white/10 px-4 py-3 text-[11px] text-[#9fb4cc]">Local only</div>
     </aside>
   );
 }

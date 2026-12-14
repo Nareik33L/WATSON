@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
 import { FilterBar } from "@/components/FilterBar";
+import { LocalModelNotice } from "@/components/LocalModel";
 import { Card, ErrorNote, Loading, Pill, StatusPill } from "@/components/ui";
 import { formatDate, formatWhen, gbp, gbpCompact } from "@/lib/format";
 import { withQuery } from "@/lib/api";
 import { useFilters } from "@/lib/filters";
-import type { Approval, Commitment, Deal } from "@/lib/types";
+import type { Approval, Commitment, Deal, LocalModel } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 interface OverviewPayload {
@@ -28,6 +29,7 @@ interface OverviewPayload {
   commitments: Commitment[];
   activity: { id: string; occurred_at: string | null; title: string; summary: string; source_label: string; href: string }[];
   approvals: Approval[];
+  local_model?: LocalModel;
 }
 
 export function Overview() {
@@ -52,6 +54,7 @@ export function Overview() {
       <h1 className="mt-1 text-2xl font-semibold tracking-tight">{data.greeting}</h1>
       <p className="mt-1 max-w-3xl text-sm text-ink">{data.focus}</p>
       <p className="mt-1 text-xs text-muted">{data.method_note}</p>
+      <div className="mt-4"><LocalModelNotice status={data.local_model} /></div>
       <div className="mt-4">
         <FilterBar />
       </div>

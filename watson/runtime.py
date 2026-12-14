@@ -103,6 +103,12 @@ def serve(settings: Settings) -> None:
     server = uvicorn.Server(config)
     url = f"http://{settings.host}:{settings.port}/"
     log.info("External AI APIs: disabled")
+    chosen = settings.ollama_model or "none selected"
+    log.info(
+        "Local model: %s at %s. The dashboard starts if nothing is running, and no model is downloaded.",
+        chosen,
+        settings.ollama_url,
+    )
     log.info("Live integrations: disabled")
     log.info("Dashboard ready at %s", url)
     log.info("Press Ctrl+C to stop the server")
