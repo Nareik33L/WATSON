@@ -20,7 +20,7 @@ If `python` on your PATH is Python 3.10 or newer, `python main.py` does the same
 The first launch:
 
 1. Checks the Python version and configuration.
-2. Creates `.venv` and installs `requirements.txt`. If that Python has no `ensurepip` module, pip is installed into the environment first.
+2. Creates `.venv` and installs `requirements.txt`. If that Python has no `ensurepip` module, pip is installed into the environment first. A failed install prints the pip output and stops, instead of ending on a traceback.
 3. Installs the dashboard dependencies and builds the React app when the build is missing or stale.
 4. Creates `data/command.db`, applies the schema, and loads the fictional Helios Industrial portfolio.
 5. Serves the API and the dashboard on [http://127.0.0.1:8741/](http://127.0.0.1:8741/).

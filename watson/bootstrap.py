@@ -65,7 +65,7 @@ def _ensure_pip(python: Path) -> None:
     if _pip_ready(python):
         return
     _say("Installing pip into the project virtual environment")
-    subprocess.check_call(
+    _run(
         [
             sys.executable,
             "-m",
@@ -75,7 +75,8 @@ def _ensure_pip(python: Path) -> None:
             "install",
             "--disable-pip-version-check",
             "pip",
-        ]
+        ],
+        "Could not install pip into the project virtual environment.",
     )
 
 
@@ -90,9 +91,29 @@ def _pip_ready(python: Path) -> bool:
 
 def _install(python: Path, root: Path) -> None:
     _say("Installing Python dependencies from requirements.txt")
-    subprocess.check_call(
-        [str(python), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(root / "requirements.txt")]
+    _run(
+        [str(python), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(root / "requirements.txt")],
+        "Could not install Python dependencies from requirements.txt.",
     )
+
+
+def _run(command: list[str], failure: str) -> None:
+    """Stream a command. On failure, exit with its output instead of a traceback."""
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert process.stdout is not None
+    chunks: list[str] = []
+    for line in process.stdout:
+        print(line, end="", flush=True)
+        chunks.append(line)
+    output = "".join(chunks).strip()
+    if process.wait() != 0:
+        detail = output or "The command produced no output."
+        raise SystemExit(f"{failure}\n{detail}")
 
 
 def _has_deps(python: Path) -> bool:
