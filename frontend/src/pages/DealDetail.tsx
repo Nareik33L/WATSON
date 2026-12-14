@@ -1,8 +1,9 @@
 import { Link, useParams } from "react-router-dom";
+import { LocalModelNotice } from "@/components/LocalModel";
 import { Timeline } from "@/components/Timeline";
 import { Card, ErrorNote, Loading, Notice, Pill, StatusPill } from "@/components/ui";
 import { formatDate, formatWhen, gbp, titleCase } from "@/lib/format";
-import type { Commitment, Deal, Intelligence, TimelineItem } from "@/lib/types";
+import type { Commitment, Deal, Intelligence, LocalModel, TimelineItem } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 interface DealDetailPayload {
@@ -12,6 +13,7 @@ interface DealDetailPayload {
   timeline: TimelineItem[];
   intelligence: Intelligence[];
   simulated_forecast: { label: string; probability: number; confidence: string | null; assumption: string | null; disclaimer: string } | null;
+  local_model?: LocalModel;
 }
 
 export function DealDetail() {
@@ -52,6 +54,7 @@ export function DealDetail() {
         <Fact label="Next activity" value={formatWhen(deal.next_interaction_at)} />
       </div>
       <p className="mt-3 text-sm text-ink"><span className="font-medium">Next step. </span>{deal.next_step}</p>
+      <div className="mt-4"><LocalModelNotice status={api.data.local_model} /></div>
       {forecast ? (
         <div className="mt-4 rounded-xl border border-dashed border-accent/40 bg-white p-4">
           <div className="flex items-center gap-2">

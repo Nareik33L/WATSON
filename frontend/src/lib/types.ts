@@ -98,6 +98,24 @@ export interface FilterOptions {
   business_units: string[];
 }
 
+export interface LocalModelResult {
+  probability?: number;
+  confidence?: string;
+  assumption?: string;
+  summary?: string;
+  caution?: string;
+}
+
+export interface LocalModel {
+  state: string;
+  provider: string;
+  model: string;
+  base_url: string;
+  message: string;
+  installed: string[];
+  result: LocalModelResult | null;
+}
+
 export interface Meta {
   today: string;
   date_label: string;

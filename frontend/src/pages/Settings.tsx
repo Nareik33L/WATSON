@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Button, Card, Dialog, ErrorNote, Input, Loading, Notice, PageHeader } from "@/components/ui";
+import { useWorkspace } from "@/components/layout/AppShell";
+import { Button, Card, Dialog, ErrorNote, Input, Loading, Notice, PageHeader, Select } from "@/components/ui";
 import { sendJson } from "@/lib/api";
+import type { LocalModel } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 interface SettingsPayload {
@@ -14,11 +16,15 @@ interface SettingsPayload {
   poll_interval_minutes: number;
   poll_note: string;
   privacy: string[];
+  ollama_model: string;
+  local_model?: LocalModel;
 }
 
 export function SettingsPage() {
   const api = useApi<SettingsPayload>("/api/settings");
+  const { reloadMeta } = useWorkspace();
   const [minutes, setMinutes] = useState<string | null>(null);
+  const [model, setModel] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -37,6 +43,20 @@ export function SettingsPage() {
     }
   }
 
+  async function saveModel() {
+    setError("");
+    try {
+      const chosen = model ?? api.data?.ollama_model ?? "";
+      const result = await sendJson<SettingsPayload>("/api/settings", "PATCH", { model: chosen });
+      setBanner(chosen ? `Using ${result.ollama_model}. Nothing was downloaded.` : "No local model is selected.");
+      setModel(result.ollama_model);
+      api.reload();
+      reloadMeta();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The model was not saved.");
+    }
+  }
+
   async function reset() {
     await sendJson("/api/demo/reset", "POST");
     window.location.assign("/");
@@ -46,6 +66,8 @@ export function SettingsPage() {
   if (api.error || !api.data) return <ErrorNote message={api.error ?? "Settings could not be loaded."} onRetry={api.reload} />;
   const data = api.data;
   const value = minutes ?? String(data.poll_interval_minutes);
+  const installed = data.local_model?.installed ?? [];
+  const selected = model ?? data.ollama_model ?? "";
   return (
     <div>
       <PageHeader title="Settings" description="This prototype is a single local workspace. It does not ask you to sign in." />
@@ -69,6 +91,23 @@ export function SettingsPage() {
             <div><dt className="text-xs text-muted">External AI</dt><dd>{data.external_ai}</dd></div>
             <div><dt className="text-xs text-muted">Live integrations</dt><dd>{data.live_integrations}</dd></div>
           </dl>
+        </Card>
+        <Card>
+          <h2 className="text-sm font-semibold">Local model</h2>
+          <p className="mt-2 text-sm text-muted">{data.local_model?.message}</p>
+          {installed.length > 0 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Select aria-label="Installed local model" value={selected} onChange={(event) => setModel(event.target.value)} className="min-w-[16rem]">
+                <option value="">Choose an installed model</option>
+                {installed.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </Select>
+              <Button variant="primary" onClick={() => void saveModel()} disabled={!selected}>Use this model</Button>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-ink">The dashboard stays available. This app will not download a model.</p>
+          )}
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Future poll interval</h2>
