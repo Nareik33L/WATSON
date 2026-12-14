@@ -109,7 +109,9 @@ def serve(settings: Settings) -> None:
         chosen,
         settings.ollama_url,
     )
-    log.info("Live integrations: disabled")
+    log.info(
+        "HubSpot: read-only. The dashboard starts when no token is saved and says HubSpot is not connected. Nothing is written back."
+    )
     log.info("Dashboard ready at %s", url)
     log.info("Press Ctrl+C to stop the server")
     if settings.open_browser:

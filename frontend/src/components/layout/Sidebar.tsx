@@ -9,6 +9,7 @@ import {
   ListChecks,
   Plug,
   Settings,
+  Cloud,
   SunMedium,
   type LucideIcon,
 } from "lucide-react";
@@ -27,6 +28,7 @@ const ICONS: Record<string, LucideIcon> = {
   files: FolderOpen,
   activity: Activity,
   integrations: Plug,
+  hubspot: Cloud,
   settings: Settings,
 };
 

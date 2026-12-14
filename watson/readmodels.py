@@ -482,16 +482,20 @@ def activity(session: Session, org_id: str, kind: str | None, source: str | None
 
 
 def integrations(session: Session, org_id: str) -> dict:
+    from watson.services.hubspot.token import get_token
+
     minutes = poll_interval(session, org_id)
+    hubspot_saved = bool(get_token(session, org_id))
     items = []
     for integration in queries.list_integrations(session, org_id):
-        items.append(_integration_dict(integration, minutes))
+        connected = hubspot_saved if integration.key == "hubspot" else False
+        items.append(_integration_dict(integration, minutes, connected=connected))
     jobs = [_job_dict(job, integration) for job, integration in queries.list_sync_jobs(session, org_id)]
     return {
         "demo": True,
         "disclaimer": (
-            "These cards are simulated. Refresh writes a local log line and does not contact "
-            "Outlook, Gong, HubSpot, Excel, or Calendly."
+            "Outlook, Gong, Excel, and Calendly stay simulated. HubSpot refresh reads live "
+            "records when a token is saved in Settings, and it never writes back."
         ),
         "poll_interval_minutes": minutes,
         "polling": False,
@@ -501,7 +505,10 @@ def integrations(session: Session, org_id: str) -> dict:
 
 
 def integration_payload(integration: Integration, session: Session, org_id: str) -> dict:
-    return _integration_dict(integration, poll_interval(session, org_id))
+    from watson.services.hubspot.token import get_token
+
+    connected = integration.key == "hubspot" and bool(get_token(session, org_id))
+    return _integration_dict(integration, poll_interval(session, org_id), connected=connected)
 
 
 def job_payload(job: SyncJob, integration: Integration) -> dict:
@@ -525,6 +532,7 @@ def settings_payload(session: Session, org_id: str, database_name: str) -> dict:
         "privacy": [
             "The server binds to localhost only.",
             "No customer data is sent to an external AI service.",
+            "A HubSpot token, if you save one, stays in this local database and is not sent to an AI service.",
             "A local model is optional. Settings lists models already on this machine and does not download one.",
             "Approvals are saved locally and do not call Outlook, Gong, HubSpot, Excel, or Calendly.",
             "Full email bodies, transcripts, recordings, and raw workbooks are not stored.",
@@ -830,7 +838,7 @@ def _intelligence(session, org_id, *, customer_id=None, opportunity_id=None) -> 
     ]
 
 
-def _integration_dict(integration: Integration, minutes: int) -> dict:
+def _integration_dict(integration: Integration, minutes: int, *, connected: bool = False) -> dict:
     last = as_utc(integration.last_sync_at) if integration.last_sync_at else None
     nxt = last + timedelta(minutes=minutes) if last else None
     return {
@@ -843,8 +851,8 @@ def _integration_dict(integration: Integration, minutes: int) -> dict:
         "last_sync_at": iso_dt(last),
         "next_sync_at": iso_dt(nxt),
         "records_seen": integration.records_seen,
-        "connected": False,
-        "data_origin": integration.data_origin,
+        "connected": connected,
+        "data_origin": "hubspot" if integration.key == "hubspot" and connected else integration.data_origin,
     }
 
 

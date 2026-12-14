@@ -52,8 +52,10 @@ def get_health(db: Session = Depends(get_db)) -> dict:
 
 @router.get("/meta")
 def get_meta(request: Request, db: Session = Depends(get_db)) -> dict:
-    payload = meta(db, current_organisation_id())
-    return _with_local_model(payload, status_for(db, request.app.state.settings))
+    org_id = current_organisation_id()
+    payload = meta(db, org_id)
+    payload = _with_local_model(payload, status_for(db, request.app.state.settings))
+    return _with_hubspot(payload, db, org_id)
 
 
 @router.get("/filters")
@@ -220,18 +222,31 @@ def get_integrations(db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/integrations/{key}/refresh")
-def post_refresh(key: str, db: Session = Depends(get_db)) -> dict:
+def post_refresh(key: str, request: Request, db: Session = Depends(get_db)) -> dict:
     org_id = current_organisation_id()
     integration = queries.get_integration(db, org_id, key)
     if integration is None:
         raise AppError(404, "Unknown integration.")
     actor_id, actor = current_actor(db)
-    job = manual_refresh(db, integration, actor=actor, actor_user_id=actor_id)
+    job = manual_refresh(
+        db,
+        integration,
+        actor=actor,
+        actor_user_id=actor_id,
+        hubspot_base_url=request.app.state.settings.hubspot_base_url,
+    )
     return {
-        "demo": True,
+        "demo": job.status == "simulated_success",
         "integration": integration_payload(integration, db, org_id),
         "job": job_payload(job, integration),
     }
+
+
+@router.get("/hubspot")
+def get_hubspot(db: Session = Depends(get_db)) -> dict:
+    from watson.services.hubspot.read import portfolio
+
+    return portfolio(db, current_organisation_id())
 
 
 @router.get("/settings")
@@ -275,6 +290,20 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
             entity_type="setting",
             entity_id="ollama_model",
             detail=f"Local model set to {chosen or 'none'}. No model was downloaded.",
+        )
+    if body.hubspot_token is not None:
+        from watson.services.hubspot.token import save_token
+
+        saved = save_token(db, org_id, body.hubspot_token)
+        record(
+            db,
+            organisation_id=org_id,
+            actor=actor,
+            actor_user_id=actor_id,
+            action="update",
+            entity_type="setting",
+            entity_id="hubspot_private_app_token",
+            detail="HubSpot token saved on this machine." if saved else "HubSpot token removed from this machine.",
         )
     return _settings(request, db)
 
@@ -340,7 +369,20 @@ def _settings(request: Request, db: Session) -> dict:
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
     payload["ollama_model"] = selected_model(db, settings)
-    return _with_local_model(payload, status_for(db, settings))
+    payload = _with_local_model(payload, status_for(db, settings))
+    return _with_hubspot(payload, db, org_id)
+
+
+def _with_hubspot(payload: dict, db: Session, org_id: str) -> dict:
+    from watson.services.hubspot.read import connection
+
+    status = connection(db, org_id)
+    payload["hubspot"] = status
+    note = status["message"]
+    disclaimer = payload.get("disclaimer")
+    if isinstance(disclaimer, str) and note not in disclaimer:
+        payload["disclaimer"] = f"{disclaimer} {note}".strip()
+    return payload
 
 
 def _with_local_model(payload: dict, status: dict) -> dict:
