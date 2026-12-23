@@ -1,16 +1,26 @@
-"""Read live HubSpot context. Demo fixture rows stay on the demo organisation."""
+"""Read live HubSpot context. Demo fixture rows stay on the demo organisation.
+
+When any live-storage gate is invalid, stored live rows are preserved and
+hidden from the dashboard and APIs.
+"""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from watson.db.models import ActivityContext, CustomerContext, OpportunitySnapshot, SourceRef
+from watson.services.hubspot.ingest import storage_gate
 from watson.services.recommendations import visible_recommendations
 from watson.tenant import LIVE_ORG_ID
 
 
-def live_opportunities(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict:
+def live_opportunities(session: Session, database_path: Path, organisation_id: str = LIVE_ORG_ID) -> dict:
+    hidden = _hidden(session, database_path)
+    if hidden:
+        return hidden
     rows = list(
         session.scalars(
             select(OpportunitySnapshot)
@@ -51,12 +61,16 @@ def live_opportunities(session: Session, organisation_id: str = LIVE_ORG_ID) -> 
         "demo": False,
         "data_origin": "live",
         "label": "Live HubSpot context",
+        "hidden": False,
         "items": items,
         "count": len(items),
     }
 
 
-def live_customers(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict:
+def live_customers(session: Session, database_path: Path, organisation_id: str = LIVE_ORG_ID) -> dict:
+    hidden = _hidden(session, database_path)
+    if hidden:
+        return hidden
     rows = list(
         session.scalars(
             select(CustomerContext)
@@ -87,12 +101,16 @@ def live_customers(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict
         "demo": False,
         "data_origin": "live",
         "label": "Live HubSpot context",
+        "hidden": False,
         "items": items,
         "count": len(items),
     }
 
 
-def live_activity(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict:
+def live_activity(session: Session, database_path: Path, organisation_id: str = LIVE_ORG_ID) -> dict:
+    hidden = _hidden(session, database_path)
+    if hidden:
+        return hidden
     rows = list(
         session.scalars(
             select(ActivityContext)
@@ -121,16 +139,21 @@ def live_activity(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict:
         "demo": False,
         "data_origin": "live",
         "label": "Live HubSpot context",
+        "hidden": False,
         "items": items[:150],
         "count": len(items),
     }
 
 
-def live_recommendations(session: Session, organisation_id: str = LIVE_ORG_ID) -> dict:
+def live_recommendations(session: Session, database_path: Path, organisation_id: str = LIVE_ORG_ID) -> dict:
+    hidden = _hidden(session, database_path)
+    if hidden:
+        return hidden
     rows = visible_recommendations(session, organisation_id)
     return {
         "demo": False,
         "data_origin": "live",
+        "hidden": False,
         "items": [
             {
                 "id": row.id,
@@ -146,6 +169,21 @@ def live_recommendations(session: Session, organisation_id: str = LIVE_ORG_ID) -
             }
             for row in rows
         ],
+    }
+
+
+def _hidden(session: Session, database_path: Path) -> dict | None:
+    gate = storage_gate(session, database_path)
+    if gate["visible"]:
+        return None
+    return {
+        "demo": False,
+        "data_origin": "live",
+        "label": "Live HubSpot context",
+        "hidden": True,
+        "reason": " ".join(gate["reasons"]) or "Live HubSpot context is hidden because a security gate is invalid.",
+        "items": [],
+        "count": 0,
     }
 
 

@@ -25,14 +25,16 @@ const KINDS = [
 
 export function ActivityPage() {
   const [kind, setKind] = useState("all");
-  const api = useApi<{ items: ActivityItem[]; live?: { label: string; items: { id: string; occurred_at: string; title: string; summary: string; source_reference: string; measure: string }[] } }>(`/api/activity?kind=${kind}`);
+  const api = useApi<{ items: ActivityItem[]; live?: { label: string; hidden?: boolean; reason?: string; items: { id: string; occurred_at: string; title: string; summary: string; source_reference: string; measure: string }[] } }>(`/api/activity?kind=${kind}`);
   return (
     <div>
       <PageHeader title="Activity" description="Helios demo activity stays labelled as demo. Live HubSpot activity summaries, when stored, are listed separately." />
       {api.data?.live ? (
         <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
           <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
-          {api.data.live.items.length === 0 ? (
+          {api.data.live.hidden ? (
+            <p className="mt-2 text-sm text-muted">{api.data.live.reason ?? "Live HubSpot context is hidden because a security gate is invalid."}</p>
+          ) : api.data.live.items.length === 0 ? (
             <p className="mt-2 text-sm text-muted">No live HubSpot activity is stored.</p>
           ) : (
             <ol className="mt-3 space-y-2">

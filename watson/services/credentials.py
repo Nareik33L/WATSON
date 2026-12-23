@@ -1,8 +1,8 @@
 """Local secret storage.
 
 Live HubSpot tokens go to the operating-system credential store only.
-Tests may force an in-memory backend. There is no plaintext-file fallback
-for live use. This module does not contact HubSpot or Microsoft.
+Memory is a test backend and is not a live store. There is no plaintext-file
+fallback for live use. This module does not contact HubSpot or Microsoft.
 """
 
 from __future__ import annotations
@@ -15,6 +15,15 @@ log = logging.getLogger("watson.credentials")
 SERVICE = "watson-sales-command-centre"
 HUBSPOT_TOKEN = "hubspot_private_app_token"
 _MEMORY: dict[str, str] = {}
+_SIMULATED_OS: dict[str, str] | None = None
+_UNSAFE_BACKEND_MARKERS = (
+    "plaintext",
+    "filekeyring",
+    "keyrings.alt",
+    "null",
+    "fail",
+    "chainer",
+)
 
 
 class CredentialStoreError(Exception):
@@ -23,7 +32,20 @@ class CredentialStoreError(Exception):
         self.message = message
 
 
+def enable_simulated_os_store() -> None:
+    """In-process test double. This is not the real OS credential store."""
+    global _SIMULATED_OS
+    _SIMULATED_OS = {}
+
+
+def clear_simulated_os_store() -> None:
+    global _SIMULATED_OS
+    _SIMULATED_OS = None
+
+
 def backend_name() -> str:
+    if _SIMULATED_OS is not None:
+        return "os"
     forced = os.environ.get("WATSON_CREDENTIAL_BACKEND", "").strip().lower()
     if forced == "memory":
         return "memory"
@@ -35,7 +57,7 @@ def backend_name() -> str:
 
 
 def live_store_available() -> bool:
-    return backend_name() in {"os", "memory"}
+    return backend_name() == "os"
 
 
 def save_secret(name: str, value: str) -> None:
@@ -44,10 +66,17 @@ def save_secret(name: str, value: str) -> None:
     if not cleaned:
         delete_secret(name)
         return
+    if name == HUBSPOT_TOKEN and backend != "os":
+        raise CredentialStoreError(
+            "The operating-system credential store is unavailable. The token was not saved, and HubSpot stays disconnected."
+        )
     if backend == "memory":
         _MEMORY[name] = cleaned
         return
     if backend == "os":
+        if _SIMULATED_OS is not None:
+            _SIMULATED_OS[name] = cleaned
+            return
         import keyring
 
         keyring.set_password(SERVICE, name, cleaned)
@@ -62,6 +91,8 @@ def get_secret(name: str) -> str:
     if backend == "memory":
         return _MEMORY.get(name, "")
     if backend == "os":
+        if _SIMULATED_OS is not None:
+            return _SIMULATED_OS.get(name, "")
         import keyring
 
         return keyring.get_password(SERVICE, name) or ""
@@ -74,6 +105,9 @@ def delete_secret(name: str) -> None:
         _MEMORY.pop(name, None)
         return
     if backend == "os":
+        if _SIMULATED_OS is not None:
+            _SIMULATED_OS.pop(name, None)
+            return
         import keyring
 
         try:
@@ -89,6 +123,8 @@ def has_secret(name: str) -> bool:
 
 def reset_memory() -> None:
     _MEMORY.clear()
+    if _SIMULATED_OS is not None:
+        _SIMULATED_OS.clear()
 
 
 def _keyring_available() -> bool:
@@ -98,10 +134,22 @@ def _keyring_available() -> bool:
     except ImportError:
         return False
     try:
-        keyring.get_keyring()
+        backend = keyring.get_keyring()
+        if not _os_backend(backend):
+            return False
         keyring.get_password(SERVICE, "__watson_probe__")
         return True
     except KeyringError:
         return False
     except Exception:
         return False
+
+
+def _os_backend(backend) -> bool:
+    name = f"{type(backend).__module__}.{type(backend).__name__}".lower()
+    if any(marker in name for marker in _UNSAFE_BACKEND_MARKERS):
+        nested = getattr(backend, "backends", None)
+        if nested:
+            return any(_os_backend(item) for item in nested)
+        return False
+    return True

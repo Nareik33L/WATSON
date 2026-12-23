@@ -23,7 +23,7 @@ interface CustomerRow {
 
 export function Customers() {
   const { query, params } = useFilters();
-  const api = useApi<{ items: CustomerRow[]; live?: { label: string; items: { id: string; name: string; summary: string; coverage: string; evidence: { source_reference: string } }[] } }>(withQuery("/api/customers", query));
+  const api = useApi<{ items: CustomerRow[]; live?: { label: string; hidden?: boolean; reason?: string; items: { id: string; name: string; summary: string; coverage: string; evidence: { source_reference: string } }[] } }>(withQuery("/api/customers", query));
   return (
     <div>
       <PageHeader title="Customers" description="Helios demo accounts stay labelled as demo. Live HubSpot companies, when stored, are listed separately." />
@@ -32,7 +32,9 @@ export function Customers() {
         <Card className="mb-4">
           <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
           <p className="mt-1 text-xs text-muted">These rows are live HubSpot context, not the Helios demo fixture.</p>
-          {api.data.live.items.length === 0 ? (
+          {api.data.live.hidden ? (
+            <p className="mt-3 text-sm text-muted">{api.data.live.reason ?? "Live HubSpot context is hidden because a security gate is invalid."}</p>
+          ) : api.data.live.items.length === 0 ? (
             <p className="mt-3 text-sm text-muted">No live HubSpot customers are stored.</p>
           ) : (
             <ul className="mt-3 space-y-2 text-sm">

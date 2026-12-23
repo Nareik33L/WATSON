@@ -1,12 +1,12 @@
 """Verify full-disk encryption of the volume that holds live data.
 
-Unable to verify is not confirmation. Live customer data is stored only when
-the result is confirmed_encrypted.
+Production verification always queries the operating system. An environment
+override, user assertion, missing tool, or inconclusive query is never treated
+as confirmed_encrypted. Unable to verify is not confirmation.
 """
 
 from __future__ import annotations
 
-import os
 import platform
 import shutil
 import subprocess
@@ -18,12 +18,33 @@ CONFIRMED_NOT_ENCRYPTED = "confirmed_not_encrypted"
 UNABLE_TO_VERIFY = "unable_to_verify"
 _RESULTS = {CONFIRMED_ENCRYPTED, CONFIRMED_NOT_ENCRYPTED, UNABLE_TO_VERIFY}
 
+# In-process test double only. Production code never reads an environment override.
+_TEST_VERIFIER = None
+
+
+def install_test_verifier(verifier) -> None:
+    global _TEST_VERIFIER
+    _TEST_VERIFIER = verifier
+
+
+def clear_test_verifier() -> None:
+    global _TEST_VERIFIER
+    _TEST_VERIFIER = None
+
 
 def verify_data_volume(data_path: Path) -> dict:
-    forced = os.environ.get("WATSON_DISK_ENCRYPTION", "").strip()
     checked_at = datetime.now(timezone.utc).isoformat()
-    if forced in _RESULTS:
-        return _payload(forced, "test override", str(data_path), checked_at)
+    if _TEST_VERIFIER is not None:
+        payload = _TEST_VERIFIER(data_path)
+        if not isinstance(payload, dict) or payload.get("result") not in _RESULTS:
+            return _payload(UNABLE_TO_VERIFY, "test verifier returned an inconclusive result", str(data_path), checked_at)
+        result = payload["result"]
+        return _payload(
+            result,
+            str(payload.get("method") or "in-process test double"),
+            str(payload.get("volume") or data_path),
+            checked_at,
+        )
     target = data_path if data_path.exists() else data_path.parent
     system = platform.system()
     try:
@@ -78,24 +99,40 @@ def _linux(target: Path) -> tuple[str, str, str]:
         if len(parts) >= 2:
             types.append(parts[-1])
         elif parts:
-            types.append(parts[0])
-    if any(item == "crypt" for item in types) or "/mapper/" in source or source.startswith("/dev/dm-"):
+            return UNABLE_TO_VERIFY, "linux volume ancestry was inconclusive", source
+    if not types:
+        return UNABLE_TO_VERIFY, "linux volume ancestry was inconclusive", source
+    if any(item == "crypt" for item in types):
         return CONFIRMED_ENCRYPTED, "linux volume ancestry includes a crypt mapping", source
-    if types:
-        return CONFIRMED_NOT_ENCRYPTED, "linux volume ancestry has no crypt mapping", source
-    return UNABLE_TO_VERIFY, "linux volume ancestry was inconclusive", source
+    return CONFIRMED_NOT_ENCRYPTED, "linux volume ancestry has no crypt mapping", source
 
 
 def _macos(target: Path) -> tuple[str, str, str]:
-    if shutil.which("fdesetup") is None:
-        return UNABLE_TO_VERIFY, "fdesetup is not available", str(target)
-    output = _run(["fdesetup", "status"])
+    volume = _macos_volume(target)
+    if not volume:
+        return UNABLE_TO_VERIFY, "could not identify the volume holding the data directory", str(target)
+    if shutil.which("diskutil") is None:
+        return UNABLE_TO_VERIFY, "diskutil is not available", volume
+    output = _run(["diskutil", "info", volume])
+    if not output:
+        return UNABLE_TO_VERIFY, "diskutil info was inconclusive", volume
     lowered = output.lower()
-    if "filevault is on" in lowered:
-        return CONFIRMED_ENCRYPTED, "fdesetup status", str(target)
-    if "filevault is off" in lowered:
-        return CONFIRMED_NOT_ENCRYPTED, "fdesetup status", str(target)
-    return UNABLE_TO_VERIFY, "fdesetup status was inconclusive", str(target)
+    if "filevault:                 yes" in lowered or "encrypted:                 yes" in lowered:
+        return CONFIRMED_ENCRYPTED, "diskutil info for the data volume", volume
+    if "filevault:                 no" in lowered or "encrypted:                 no" in lowered:
+        return CONFIRMED_NOT_ENCRYPTED, "diskutil info for the data volume", volume
+    return UNABLE_TO_VERIFY, "diskutil info for the data volume was inconclusive", volume
+
+
+def _macos_volume(target: Path) -> str:
+    if shutil.which("df") is None:
+        return ""
+    output = _run(["df", "-P", str(target)])
+    lines = [line for line in output.splitlines() if line.strip()]
+    if len(lines) < 2:
+        return ""
+    parts = lines[-1].split()
+    return parts[0] if parts else ""
 
 
 def _windows(target: Path) -> tuple[str, str, str]:
@@ -103,11 +140,17 @@ def _windows(target: Path) -> tuple[str, str, str]:
     if shutil.which("manage-bde") is None:
         return UNABLE_TO_VERIFY, "manage-bde is not available", drive
     output = _run(["manage-bde", "-status", drive])
+    if not output:
+        return UNABLE_TO_VERIFY, "manage-bde status was inconclusive", drive
     lowered = output.lower()
-    if "protection on" in lowered or "percentage encrypted: 100" in lowered:
-        return CONFIRMED_ENCRYPTED, "manage-bde status", drive
-    if "protection off" in lowered or "fully decrypted" in lowered:
-        return CONFIRMED_NOT_ENCRYPTED, "manage-bde status", drive
+    protection_on = "protection on" in lowered
+    protection_off = "protection off" in lowered
+    encrypted = "fully encrypted" in lowered or "percentage encrypted: 100" in lowered
+    decrypted = "fully decrypted" in lowered or "percentage encrypted: 0" in lowered
+    if protection_on and encrypted:
+        return CONFIRMED_ENCRYPTED, "manage-bde status for the data volume", drive
+    if protection_off or decrypted:
+        return CONFIRMED_NOT_ENCRYPTED, "manage-bde status for the data volume", drive
     return UNABLE_TO_VERIFY, "manage-bde status was inconclusive", drive
 
 

@@ -22,6 +22,9 @@ interface SettingsPayload {
   hubspot_connected?: boolean;
   encryption_result?: string;
   credential_backend?: string;
+  token_save_allowed?: boolean;
+  token_save_reasons?: string[];
+  live_context_visible?: boolean;
 }
 
 export function SettingsPage() {
@@ -152,7 +155,7 @@ export function SettingsPage() {
         <Card>
           <h2 className="text-sm font-semibold">HubSpot token</h2>
           <p className="mt-2 text-sm text-muted">
-            {data.hubspot_token_stored ? "A token is stored in the operating-system credential store." : "No HubSpot token is stored."} Live HubSpot credentials use the operating-system credential store only. HubSpot is read-only. Live customer data is stored only after disk encryption is confirmed.
+            {data.hubspot_token_stored ? `A token is stored in the ${data.credential_backend ?? "unknown"} credential store.` : "No HubSpot token is stored."} Live HubSpot credentials use the operating-system credential store only. Token saving is refused unless the volume is confirmed encrypted, the OS credential store is available, and local file protections are valid.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Input
@@ -168,7 +171,8 @@ export function SettingsPage() {
             {data.hubspot_token_stored ? <Button onClick={() => void clearToken()}>Remove token</Button> : null}
             <Button onClick={() => void refreshHubSpot()}>Refresh HubSpot</Button>
           </div>
-          <p className="mt-2 text-xs text-muted">Encryption result: {data.encryption_result ?? "unknown"}. Credential store: {data.credential_backend ?? "unknown"}.</p>
+          <p className="mt-2 text-xs text-muted">Encryption result: {data.encryption_result ?? "unknown"}. Credential store: {data.credential_backend ?? "unknown"}. Token save allowed: {data.token_save_allowed ? "yes" : "no"}. Live context visible: {data.live_context_visible ? "yes" : "no"}.</p>
+          {!data.token_save_allowed && data.token_save_reasons?.length ? <p className="mt-1 text-xs text-muted">{data.token_save_reasons.join(" ")}</p> : null}
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Future poll interval</h2>

@@ -6,6 +6,7 @@ import { withQuery } from "@/lib/api";
 import { formatDate, gbp } from "@/lib/format";
 import { useFilters } from "@/lib/filters";
 import type { Deal } from "@/lib/types";
+import { useApi } from "@/lib/useApi";
 
 interface LiveOpportunity {
   id: string;
@@ -22,10 +23,11 @@ interface LiveOpportunity {
 
 interface LiveOpportunities {
   label: string;
+  hidden?: boolean;
+  reason?: string;
   items: LiveOpportunity[];
   count: number;
 }
-import { useApi } from "@/lib/useApi";
 
 export function Deals() {
   const { query, params, setParams } = useFilters();
@@ -61,7 +63,9 @@ export function Deals() {
         <Card className="mb-4">
           <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
           <p className="mt-1 text-xs text-muted">These rows are live HubSpot context, not the Helios demo fixture.</p>
-          {api.data.live.items.length === 0 ? (
+          {api.data.live.hidden ? (
+            <p className="mt-3 text-sm text-muted">{api.data.live.reason ?? "Live HubSpot context is hidden because a security gate is invalid."}</p>
+          ) : api.data.live.items.length === 0 ? (
             <p className="mt-3 text-sm text-muted">No live HubSpot opportunities are stored.</p>
           ) : (
             <ul className="mt-3 space-y-2 text-sm">

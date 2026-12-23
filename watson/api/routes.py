@@ -42,10 +42,10 @@ from watson.services.credentials import (
     HUBSPOT_TOKEN,
     CredentialStoreError,
     delete_secret,
-    has_secret,
     save_secret,
 )
-from watson.services.hubspot.ingest import refresh_hubspot
+from watson.services.file_protection import protect_data_files
+from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
 from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
 from watson.services.status import system_status
 from watson.services.sync import manual_refresh
@@ -91,6 +91,7 @@ def get_briefing(
 
 @router.get("/deals")
 def get_deals(
+    request: Request,
     scope: str = "open",
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
@@ -98,7 +99,7 @@ def get_deals(
     if scope not in {"open", "all"}:
         raise AppError(422, "Scope must be open or all.")
     payload = deals(db, current_organisation_id(), portfolio, scope)
-    payload["live"] = live_opportunities(db, LIVE_ORG_ID)
+    payload["live"] = live_opportunities(db, request.app.state.settings.database_path, LIVE_ORG_ID)
     return payload
 
 
@@ -112,11 +113,12 @@ def get_deal(deal_id: str, request: Request, db: Session = Depends(get_db)) -> d
 
 @router.get("/customers")
 def get_customers(
+    request: Request,
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
 ) -> dict:
     payload = customers(db, current_organisation_id(), portfolio)
-    payload["live"] = live_customers(db, LIVE_ORG_ID)
+    payload["live"] = live_customers(db, request.app.state.settings.database_path, LIVE_ORG_ID)
     return payload
 
 
@@ -224,9 +226,14 @@ def get_files(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/activity")
-def get_activity(kind: str | None = None, source: str | None = None, db: Session = Depends(get_db)) -> dict:
+def get_activity(
+    request: Request,
+    kind: str | None = None,
+    source: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
     payload = activity(db, current_organisation_id(), kind, source)
-    payload["live"] = live_activity(db, LIVE_ORG_ID)
+    payload["live"] = live_activity(db, request.app.state.settings.database_path, LIVE_ORG_ID)
     return payload
 
 
@@ -241,8 +248,8 @@ def get_system_status(request: Request, db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/live/recommendations")
-def get_live_recommendations(db: Session = Depends(get_db)) -> dict:
-    return live_recommendations(db, LIVE_ORG_ID)
+def get_live_recommendations(request: Request, db: Session = Depends(get_db)) -> dict:
+    return live_recommendations(db, request.app.state.settings.database_path, LIVE_ORG_ID)
 
 
 @router.post("/hubspot/refresh")
@@ -310,14 +317,18 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
     if body.hubspot_token is not None:
         token = body.hubspot_token.strip()
         if token:
+            protect_data_files(settings.database_path)
+            gate = storage_gate(db, settings.database_path)
+            if not gate["token_save_allowed"]:
+                raise AppError(409, " ".join(gate["reasons"]) or "The HubSpot token was not saved.")
             try:
                 save_secret(HUBSPOT_TOKEN, token)
             except CredentialStoreError as exc:
                 raise AppError(409, exc.message) from exc
-            detail = "HubSpot token stored in the operating-system credential store."
+            detail = f"HubSpot token stored in the {gate['credential_backend']} credential store."
         else:
             delete_secret(HUBSPOT_TOKEN)
-            detail = "HubSpot token removed from the operating-system credential store."
+            detail = f"HubSpot token removed from the {storage_gate(db, settings.database_path)['credential_backend']} credential store."
         record(
             db,
             organisation_id=org_id,
@@ -392,12 +403,18 @@ def _settings(request: Request, db: Session) -> dict:
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
     payload["ollama_model"] = selected_model(db, settings)
-    payload["hubspot_token_stored"] = has_secret(HUBSPOT_TOKEN)
     status = system_status(db, org_id, request.app.state.settings.database_path)
+    payload["hubspot_token_stored"] = status["hubspot_token_stored"]
     payload["hubspot_connected"] = status["hubspot_connected"]
     payload["encryption_result"] = status["encryption"]["result"]
     payload["encryption"] = status["encryption"]["message"]
     payload["credential_backend"] = status["credential_backend"]
+    payload["live_integrations"] = status["live_integrations"]
+    payload["token_save_allowed"] = status["live_gate"]["token_save_allowed"]
+    payload["token_save_reasons"] = status["live_gate"]["reasons"]
+    payload["file_protection"] = status["file_protection"]
+    payload["cloud_sync"] = status["cloud_sync"]
+    payload["live_context_visible"] = status["live_context_visible"]
     return _with_local_model(payload, status_for(db, settings))
 
 

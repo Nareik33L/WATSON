@@ -26,7 +26,11 @@ interface Payload {
   credential_backend: string;
   hubspot_token_stored: boolean;
   hubspot_connected: boolean;
+  live_context_visible: boolean;
   encryption: { result: string; method: string; volume: string; checked_at: string; message: string };
+  file_protection: { allowed: boolean; directory: string; directory_mode: string | null; message: string; reasons: string[] };
+  cloud_sync: { result: string; path: string; method: string; message: string };
+  live_gate: { reasons: string[] };
   sources: SourceRow[];
   hubspot_activity_coverage: CoverageRow[];
 }
@@ -40,7 +44,7 @@ export function SystemStatus() {
     <div>
       <PageHeader title="System status" description={data.disclaimer} />
       <p className="mb-4 text-sm text-muted">
-        Credential store: {data.credential_backend}. HubSpot token stored: {data.hubspot_token_stored ? "yes" : "no"}. HubSpot connected: {data.hubspot_connected ? "yes" : "no"}.
+        Credential store: {data.credential_backend}. HubSpot token stored: {data.hubspot_token_stored ? "yes" : "no"}. HubSpot connected: {data.hubspot_connected ? "yes" : "no"}. Live context visible: {data.live_context_visible ? "yes" : "no"}.
       </p>
       <Card className="mb-4">
         <h2 className="text-sm font-semibold">Disk encryption</h2>
@@ -49,6 +53,24 @@ export function SystemStatus() {
           Result: {data.encryption.result}. Volume: {data.encryption.volume}. Method: {data.encryption.method}. Checked: {formatWhen(data.encryption.checked_at)}.
         </p>
       </Card>
+      <Card className="mb-4">
+        <h2 className="text-sm font-semibold">Local file protection</h2>
+        <p className="mt-2 text-sm">{data.file_protection.message}</p>
+        <p className="mt-1 text-xs text-muted">
+          Directory: {data.file_protection.directory}. Mode: {data.file_protection.directory_mode ?? "unknown"}. Required directory mode: 0700. Database, WAL, SHM, and journal required mode: 0600.
+        </p>
+        {data.file_protection.reasons.length > 0 ? <p className="mt-1 text-xs text-muted">{data.file_protection.reasons.join(" ")}</p> : null}
+      </Card>
+      <Card className="mb-4">
+        <h2 className="text-sm font-semibold">Cloud-sync check</h2>
+        <p className="mt-2 text-sm">{data.cloud_sync.message}</p>
+        <p className="mt-1 text-xs text-muted">
+          Result: {data.cloud_sync.result}. Path: {data.cloud_sync.path}. Method: {data.cloud_sync.method}.
+        </p>
+      </Card>
+      {data.live_gate.reasons.length > 0 ? (
+        <p className="mb-4 text-sm text-muted">Live storage is blocked: {data.live_gate.reasons.join(" ")}</p>
+      ) : null}
       <div className="grid gap-3 md:grid-cols-2">
         {data.sources.map((source) => (
           <Card key={source.key}>

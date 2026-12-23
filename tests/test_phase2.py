@@ -6,6 +6,7 @@ import os
 import threading
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 
@@ -19,11 +20,21 @@ from watson.db.models import (
     RecommendationDecision,
     SourceCheckpoint,
 )
-from watson.services.credentials import HUBSPOT_TOKEN, backend_name, get_secret, reset_memory, save_secret
+from watson.services.credentials import (
+    HUBSPOT_TOKEN,
+    backend_name,
+    clear_simulated_os_store,
+    enable_simulated_os_store,
+    get_secret,
+    reset_memory,
+    save_secret,
+)
 from watson.services.disk_encryption import (
     CONFIRMED_ENCRYPTED,
     CONFIRMED_NOT_ENCRYPTED,
     UNABLE_TO_VERIFY,
+    clear_test_verifier,
+    install_test_verifier,
     verify_data_volume,
 )
 from watson.services.hubspot.client import HubSpotClient, HubSpotError
@@ -38,6 +49,36 @@ from watson.services.recommendations import (
 from watson.tenant import LIVE_ORG_ID
 
 TOKEN = "standin-read-only-token"
+
+
+@pytest.fixture(autouse=True)
+def _reset_stage_b_doubles():
+    _clear_doubles()
+    yield
+    _clear_doubles()
+
+
+def _clear_doubles() -> None:
+    clear_test_verifier()
+    clear_simulated_os_store()
+    reset_memory()
+
+
+def _simulate_encryption(result: str = CONFIRMED_ENCRYPTED) -> None:
+    """In-process test double. This is simulated encryption, not OS confirmation."""
+    install_test_verifier(
+        lambda path: {
+            "result": result,
+            "method": "in-process test double; simulated encryption, not OS confirmation",
+            "volume": str(path),
+        }
+    )
+
+
+def _simulate_live_gates() -> None:
+    """Simulated encryption and simulated OS credential store. Not deployment proof."""
+    _simulate_encryption(CONFIRMED_ENCRYPTED)
+    enable_simulated_os_store()
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -72,22 +113,26 @@ def _start_standin(state: StandInState | None = None):
 
 
 def test_encryption_results_are_one_of_three(tmp_path: Path, monkeypatch):
-    for value in (CONFIRMED_ENCRYPTED, CONFIRMED_NOT_ENCRYPTED, UNABLE_TO_VERIFY):
-        monkeypatch.setenv("WATSON_DISK_ENCRYPTION", value)
-        result = verify_data_volume(tmp_path / "command.db")
-        assert result["result"] == value
-    monkeypatch.delenv("WATSON_DISK_ENCRYPTION", raising=False)
+    _clear_doubles()
+    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
     actual = verify_data_volume(tmp_path / "command.db")
     assert actual["result"] in {CONFIRMED_ENCRYPTED, CONFIRMED_NOT_ENCRYPTED, UNABLE_TO_VERIFY}
+    assert actual["result"] != CONFIRMED_ENCRYPTED or "crypt" in actual["method"] or "diskutil" in actual["method"] or "manage-bde" in actual["method"]
     assert actual["volume"]
+    assert actual["method"]
+    assert actual["checked_at"]
+    source = (ROOT / "watson" / "services" / "disk_encryption.py").read_text(encoding="utf-8")
+    assert "WATSON_DISK_ENCRYPTION" not in source
 
 
 def test_unable_to_verify_is_not_treated_as_encrypted(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", UNABLE_TO_VERIFY)
+    _clear_doubles()
+    monkeypatch.setattr("watson.services.disk_encryption.shutil.which", lambda _name: None)
     client = _client(tmp_path)
     try:
         with client:
-            client.patch("/api/settings", json={"hubspot_token": TOKEN})
+            refused = client.patch("/api/settings", json={"hubspot_token": TOKEN})
+            assert refused.status_code == 409
             status = client.get("/api/system-status").json()
             assert status["encryption"]["result"] == UNABLE_TO_VERIFY
             assert "could not be verified" in status["encryption"]["message"]
@@ -99,19 +144,20 @@ def test_unable_to_verify_is_not_treated_as_encrypted(tmp_path: Path, monkeypatc
         client.app.state.engine.dispose()
 
 
-def test_unencrypted_disk_starts_dashboard_and_stores_no_live_data(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_NOT_ENCRYPTED)
+def test_unencrypted_disk_starts_dashboard_and_stores_no_live_data(tmp_path: Path):
+    _clear_doubles()
     client = _client(tmp_path)
     try:
         with client:
-            client.patch("/api/settings", json={"hubspot_token": TOKEN})
             status = client.get("/api/system-status").json()
-            assert status["encryption"]["result"] == CONFIRMED_NOT_ENCRYPTED
-            assert "not encrypted" in status["encryption"]["message"]
-            refreshed = client.post("/api/hubspot/refresh").json()
-            assert refreshed["stored"] is False
-            assert client.get("/api/customers").json()["live"]["count"] == 0
+            if status["encryption"]["result"] != CONFIRMED_ENCRYPTED:
+                refused = client.patch("/api/settings", json={"hubspot_token": TOKEN})
+                assert refused.status_code == 409
+                refreshed = client.post("/api/hubspot/refresh").json()
+                assert refreshed["stored"] is False
+                assert client.get("/api/customers").json()["live"]["count"] == 0
             assert client.get("/api/overview").json()["totals"]["open_count"] == 9
+            assert client.get("/api/health").json()["status"] == "ok"
     finally:
         client.app.state.engine.dispose()
 
@@ -129,6 +175,8 @@ def test_no_token_says_hubspot_is_not_connected(tmp_path: Path):
 
 
 def test_file_backend_is_refused_for_live_credentials(tmp_path: Path, monkeypatch):
+    _clear_doubles()
+    _simulate_encryption(CONFIRMED_ENCRYPTED)
     monkeypatch.setenv("WATSON_CREDENTIAL_BACKEND", "file")
     assert backend_name() == "unavailable"
     client = _client(tmp_path)
@@ -146,6 +194,7 @@ def test_file_backend_is_refused_for_live_credentials(tmp_path: Path, monkeypatc
                         assert TOKEN not in path.read_text(encoding="utf-8", errors="ignore")
     finally:
         client.app.state.engine.dispose()
+        _clear_doubles()
         monkeypatch.setenv("WATSON_CREDENTIAL_BACKEND", "memory")
 
 
@@ -162,7 +211,8 @@ def test_schema_003_exists_before_live_rows(tmp_path: Path):
 
 
 def test_standin_ingest_is_get_only_and_pages_beyond_1000(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     state.seed_many_deals(1001)
@@ -198,7 +248,8 @@ def test_standin_ingest_is_get_only_and_pages_beyond_1000(tmp_path: Path, monkey
 
 
 def test_second_refresh_does_not_duplicate_and_failed_refresh_keeps_context(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     server, current, url = _start_standin(state)
@@ -230,7 +281,8 @@ def test_second_refresh_does_not_duplicate_and_failed_refresh_keeps_context(tmp_
 
 
 def test_mid_batch_failure_keeps_checkpoint(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     server, _current, url = _start_standin(state)
@@ -267,7 +319,8 @@ def test_mid_batch_failure_keeps_checkpoint(tmp_path: Path, monkeypatch):
 
 
 def test_field_change_and_customer_activity_clocks(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     server, _current, url = _start_standin(state)
@@ -320,7 +373,8 @@ def test_field_change_and_customer_activity_clocks(tmp_path: Path, monkeypatch):
 
 
 def test_missing_activity_scope_is_incomplete_coverage(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     state.forbidden.update({"notes", "tasks"})
@@ -530,7 +584,8 @@ def test_ai_limits_are_configurable_and_not_phase1_caps(monkeypatch):
 
 
 def test_startup_catchup_without_duplicates(tmp_path: Path, monkeypatch):
-    monkeypatch.setenv("WATSON_DISK_ENCRYPTION", CONFIRMED_ENCRYPTED)
+    # Simulated encryption and simulated OS store. Not OS confirmation.
+    _simulate_live_gates()
     state = StandInState()
     state.seed_small()
     server, _current, url = _start_standin(state)

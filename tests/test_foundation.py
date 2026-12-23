@@ -75,15 +75,14 @@ def test_hubspot_token_stays_out_of_sqlite_and_responses(tmp_path: Path):
     try:
         with client:
             saved = client.patch("/api/settings", json={"hubspot_token": TOKEN})
-            assert saved.status_code == 200
+            assert saved.status_code == 409
             encoded = saved.text
             assert TOKEN not in encoded
-            assert saved.json()["hubspot_token_stored"] is True
-            assert saved.json()["hubspot_connected"] is False
+            assert saved.json().get("hubspot_token_stored") is not True
             assert TOKEN not in client.get("/api/settings").text
             assert TOKEN not in client.get("/api/system-status").text
             assert TOKEN not in client.get("/api/activity").text
-            assert get_secret(HUBSPOT_TOKEN) == TOKEN
+            assert get_secret(HUBSPOT_TOKEN) == ""
             db_bytes = (tmp_path / "command.db").read_bytes()
             assert TOKEN.encode("utf-8") not in db_bytes
             cleared = client.patch("/api/settings", json={"hubspot_token": ""})

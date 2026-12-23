@@ -1,7 +1,9 @@
 """Read-only HubSpot ingest into the context store.
 
 Live customer data is stored only when encryption is confirmed, the OS
-credential store is available, migration 003 is applied, and a token exists.
+credential store is available, migration 003 is applied, local file
+protections are valid, the data directory is not cloud-synchronised, and a
+token exists.
 Raw payloads are discarded after extraction.
 """
 
@@ -26,8 +28,10 @@ from watson.db.models import (
     SyncRun,
 )
 from watson.services.audit import new_id
-from watson.services.credentials import HUBSPOT_TOKEN, get_secret, live_store_available
+from watson.services.cloud_sync import check_data_directory
+from watson.services.credentials import HUBSPOT_TOKEN, backend_name, get_secret, live_store_available
 from watson.services.disk_encryption import CONFIRMED_ENCRYPTED, verify_data_volume
+from watson.services.file_protection import inspect_data_files, protect_data_files
 from watson.services.hubspot.client import HubSpotClient, HubSpotError
 from watson.services.snapshots import upsert_opportunity_snapshot
 from watson.services.sync_worker import HUBSPOT_ACTIVITY_TYPES, BatchError, ensure_foundation
@@ -64,16 +68,19 @@ def schema_ready(session: Session) -> bool:
     return "003_recommendation_decisions" in versions
 
 
-def live_gate(session: Session, database_path: Path) -> dict:
+def storage_gate(session: Session, database_path: Path) -> dict:
     encryption = verify_data_volume(database_path)
     store_ok = live_store_available()
     schema_ok = schema_ready(session)
-    token_present = bool(get_secret(HUBSPOT_TOKEN))
-    allowed = (
+    protection = inspect_data_files(database_path)
+    cloud = check_data_directory(database_path.parent)
+    token_present = bool(get_secret(HUBSPOT_TOKEN)) and store_ok
+    visible = (
         encryption["result"] == CONFIRMED_ENCRYPTED
         and store_ok
         and schema_ok
-        and token_present
+        and protection["allowed"]
+        and cloud["allowed"]
     )
     reasons = []
     if encryption["result"] != CONFIRMED_ENCRYPTED:
@@ -82,16 +89,33 @@ def live_gate(session: Session, database_path: Path) -> dict:
         reasons.append("The operating-system credential store is unavailable. HubSpot stays disconnected.")
     if not schema_ok:
         reasons.append("Decision-history schema 003 is not applied.")
-    if not token_present:
-        reasons.append("No HubSpot token is stored.")
+    if not protection["allowed"]:
+        reasons.append(protection["message"])
+        reasons.extend(protection["reasons"])
+    if not cloud["allowed"]:
+        reasons.append(cloud["message"])
+    token_save_allowed = visible
     return {
-        "allowed": allowed,
+        "allowed": visible and token_present,
+        "visible": visible,
+        "token_save_allowed": token_save_allowed,
         "encryption": encryption,
+        "credential_backend": backend_name(),
         "credential_store_available": store_ok,
         "schema_ready": schema_ok,
+        "file_protection": protection,
+        "cloud_sync": cloud,
         "token_present": token_present,
         "reasons": reasons,
     }
+
+
+def live_gate(session: Session, database_path: Path) -> dict:
+    gate = storage_gate(session, database_path)
+    if not gate["token_present"]:
+        gate["reasons"] = [*gate["reasons"], "No HubSpot token is stored."]
+        gate["allowed"] = False
+    return gate
 
 
 def refresh_hubspot(
@@ -101,6 +125,7 @@ def refresh_hubspot(
     fail_after: int | None = None,
 ) -> dict:
     ensure_foundation(session, organisation_id)
+    protect_data_files(database_path)
     gate = live_gate(session, database_path)
     source = _source(session, organisation_id)
     if not gate["allowed"]:
