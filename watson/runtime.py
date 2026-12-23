@@ -110,7 +110,7 @@ def serve(settings: Settings) -> None:
         chosen,
         settings.ollama_url,
     )
-    log.info("Live integrations: disabled. HubSpot and Excel stay disconnected in this phase.")
+    log.info("HubSpot is read-only. Live customer data is stored only after disk encryption is confirmed. Excel stays disconnected.")
     log.info("Dashboard ready at %s", url)
     log.info("Press Ctrl+C to stop the server")
     if settings.open_browser:

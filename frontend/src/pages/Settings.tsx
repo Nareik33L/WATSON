@@ -20,6 +20,11 @@ interface SettingsPayload {
   local_model?: LocalModel;
   hubspot_token_stored?: boolean;
   hubspot_connected?: boolean;
+  encryption_result?: string;
+  credential_backend?: string;
+  token_save_allowed?: boolean;
+  token_save_reasons?: string[];
+  live_context_visible?: boolean;
 }
 
 export function SettingsPage() {
@@ -65,7 +70,7 @@ export function SettingsPage() {
     try {
       await sendJson("/api/settings", "PATCH", { hubspot_token: token });
       setToken("");
-      setBanner("HubSpot token stored locally. HubSpot was not contacted.");
+      setBanner("HubSpot token stored in the operating-system credential store.");
       api.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The token was not saved.");
@@ -77,10 +82,21 @@ export function SettingsPage() {
     try {
       await sendJson("/api/settings", "PATCH", { hubspot_token: "" });
       setToken("");
-      setBanner("HubSpot token removed from the local credential store.");
+      setBanner("HubSpot token removed from the operating-system credential store.");
       api.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The token was not removed.");
+    }
+  }
+
+  async function refreshHubSpot() {
+    setError("");
+    try {
+      const result = await sendJson<{ message: string; stored: boolean }>("/api/hubspot/refresh", "POST");
+      setBanner(result.message);
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "HubSpot was not refreshed.");
     }
   }
 
@@ -139,7 +155,7 @@ export function SettingsPage() {
         <Card>
           <h2 className="text-sm font-semibold">HubSpot token</h2>
           <p className="mt-2 text-sm text-muted">
-            {data.hubspot_token_stored ? "A token is stored in the local credential store." : "No HubSpot token is stored."} HubSpot stays disconnected in this phase. Saving a token does not contact HubSpot.
+            {data.hubspot_token_stored ? `A token is stored in the ${data.credential_backend ?? "unknown"} credential store.` : "No HubSpot token is stored."} Live HubSpot credentials use the operating-system credential store only. Token saving is refused unless the volume is confirmed encrypted, the OS credential store is available, and local file protections are valid.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Input
@@ -153,7 +169,10 @@ export function SettingsPage() {
             />
             <Button variant="primary" onClick={() => void saveToken()} disabled={!token.trim()}>Save token</Button>
             {data.hubspot_token_stored ? <Button onClick={() => void clearToken()}>Remove token</Button> : null}
+            <Button onClick={() => void refreshHubSpot()}>Refresh HubSpot</Button>
           </div>
+          <p className="mt-2 text-xs text-muted">Encryption result: {data.encryption_result ?? "unknown"}. Credential store: {data.credential_backend ?? "unknown"}. Token save allowed: {data.token_save_allowed ? "yes" : "no"}. Live context visible: {data.live_context_visible ? "yes" : "no"}.</p>
+          {!data.token_save_allowed && data.token_save_reasons?.length ? <p className="mt-1 text-xs text-muted">{data.token_save_reasons.join(" ")}</p> : null}
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Future poll interval</h2>

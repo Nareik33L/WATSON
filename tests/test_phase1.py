@@ -266,7 +266,8 @@ def test_services_do_not_call_out():
         for word in banned:
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
         if "urllib" in text:
-            assert path == local_client, f"{path.relative_to(root)} mentions urllib"
+            allowed = {local_client, root / "hubspot" / "client.py"}
+            assert path in allowed, f"{path.relative_to(root)} mentions urllib"
         if path.name not in {"ollama.py", "ollama_provider.py"}:
             assert "OllamaClient" not in text, f"{path.relative_to(root)} embeds the Ollama client"
     client_source = local_client.read_text(encoding="utf-8")

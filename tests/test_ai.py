@@ -176,12 +176,7 @@ def test_bad_json_and_oversized_prompt_do_not_change_figures(tmp_path: Path, mon
             assert "JSON" in deal["local_model"]["message"]
             assert deal["local_model"]["result"] is None
             assert deal["simulated_forecast"]["probability"] == 20
-            from watson.services.ai.limits import ProcessingLimits
-
-            monkeypatch.setattr(
-                "watson.services.ai.pipeline.LIMITS",
-                ProcessingLimits(max_input_chars=20),
-            )
+            monkeypatch.setenv("WATSON_AI_MAX_INPUT_CHARS", "20")
             before = len(_LocalModel.paths)
             again = client.get("/api/deals/opp_lumen_fleet").json()
             assert again["local_model"]["state"] == "error"

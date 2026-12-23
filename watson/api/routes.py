@@ -38,10 +38,18 @@ from watson.services.approval import RESULT_NOTE, decide
 from watson.services.audit import record
 from watson.services.commitments import create_commitment, update_commitment
 from watson.services.integration import save_poll_interval
-from watson.services.credentials import HUBSPOT_TOKEN, delete_secret, has_secret, save_secret
+from watson.services.credentials import (
+    HUBSPOT_TOKEN,
+    CredentialStoreError,
+    delete_secret,
+    save_secret,
+)
+from watson.services.file_protection import protect_data_files
+from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
+from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
 from watson.services.status import system_status
 from watson.services.sync import manual_refresh
-from watson.tenant import current_organisation_id
+from watson.tenant import LIVE_ORG_ID, current_organisation_id
 from watson.dal import queries
 
 router = APIRouter()
@@ -83,13 +91,16 @@ def get_briefing(
 
 @router.get("/deals")
 def get_deals(
+    request: Request,
     scope: str = "open",
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
 ) -> dict:
     if scope not in {"open", "all"}:
         raise AppError(422, "Scope must be open or all.")
-    return deals(db, current_organisation_id(), portfolio, scope)
+    payload = deals(db, current_organisation_id(), portfolio, scope)
+    payload["live"] = live_opportunities(db, request.app.state.settings.database_path, LIVE_ORG_ID)
+    return payload
 
 
 @router.get("/deals/{deal_id}")
@@ -102,10 +113,13 @@ def get_deal(deal_id: str, request: Request, db: Session = Depends(get_db)) -> d
 
 @router.get("/customers")
 def get_customers(
+    request: Request,
     portfolio: PortfolioFilter = Depends(filter_params),
     db: Session = Depends(get_db),
 ) -> dict:
-    return customers(db, current_organisation_id(), portfolio)
+    payload = customers(db, current_organisation_id(), portfolio)
+    payload["live"] = live_customers(db, request.app.state.settings.database_path, LIVE_ORG_ID)
+    return payload
 
 
 @router.get("/customers/{customer_id}")
@@ -212,8 +226,27 @@ def get_files(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/activity")
-def get_activity(kind: str | None = None, source: str | None = None, db: Session = Depends(get_db)) -> dict:
-    return activity(db, current_organisation_id(), kind, source)
+def get_activity(
+    request: Request,
+    kind: str | None = None,
+    source: str | None = None,
+    live_limit: int = 100,
+    live_offset: int = 0,
+    db: Session = Depends(get_db),
+) -> dict:
+    if live_limit < 1 or live_limit > 200:
+        raise AppError(422, "Live activity page size must be between 1 and 200.")
+    if live_offset < 0:
+        raise AppError(422, "Live activity offset cannot be negative.")
+    payload = activity(db, current_organisation_id(), kind, source)
+    payload["live"] = live_activity(
+        db,
+        request.app.state.settings.database_path,
+        LIVE_ORG_ID,
+        limit=live_limit,
+        offset=live_offset,
+    )
+    return payload
 
 
 @router.get("/integrations")
@@ -222,8 +255,18 @@ def get_integrations(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/system-status")
-def get_system_status(db: Session = Depends(get_db)) -> dict:
-    return system_status(db, current_organisation_id())
+def get_system_status(request: Request, db: Session = Depends(get_db)) -> dict:
+    return system_status(db, current_organisation_id(), request.app.state.settings.database_path)
+
+
+@router.get("/live/recommendations")
+def get_live_recommendations(request: Request, db: Session = Depends(get_db)) -> dict:
+    return live_recommendations(db, request.app.state.settings.database_path, LIVE_ORG_ID)
+
+
+@router.post("/hubspot/refresh")
+def post_hubspot_refresh(request: Request, db: Session = Depends(get_db)) -> dict:
+    return refresh_hubspot(db, request.app.state.settings.database_path, LIVE_ORG_ID)
 
 
 @router.post("/integrations/{key}/refresh")
@@ -286,11 +329,18 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
     if body.hubspot_token is not None:
         token = body.hubspot_token.strip()
         if token:
-            save_secret(HUBSPOT_TOKEN, token)
-            detail = "HubSpot token stored in the local credential store. HubSpot was not contacted."
+            protect_data_files(settings.database_path)
+            gate = storage_gate(db, settings.database_path)
+            if not gate["token_save_allowed"]:
+                raise AppError(409, " ".join(gate["reasons"]) or "The HubSpot token was not saved.")
+            try:
+                save_secret(HUBSPOT_TOKEN, token)
+            except CredentialStoreError as exc:
+                raise AppError(409, exc.message) from exc
+            detail = f"HubSpot token stored in the {gate['credential_backend']} credential store."
         else:
             delete_secret(HUBSPOT_TOKEN)
-            detail = "HubSpot token removed from the local credential store. HubSpot was not contacted."
+            detail = f"HubSpot token removed from the {storage_gate(db, settings.database_path)['credential_backend']} credential store."
         record(
             db,
             organisation_id=org_id,
@@ -365,8 +415,18 @@ def _settings(request: Request, db: Session) -> dict:
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
     payload["ollama_model"] = selected_model(db, settings)
-    payload["hubspot_token_stored"] = has_secret(HUBSPOT_TOKEN)
-    payload["hubspot_connected"] = False
+    status = system_status(db, org_id, request.app.state.settings.database_path)
+    payload["hubspot_token_stored"] = status["hubspot_token_stored"]
+    payload["hubspot_connected"] = status["hubspot_connected"]
+    payload["encryption_result"] = status["encryption"]["result"]
+    payload["encryption"] = status["encryption"]["message"]
+    payload["credential_backend"] = status["credential_backend"]
+    payload["live_integrations"] = status["live_integrations"]
+    payload["token_save_allowed"] = status["live_gate"]["token_save_allowed"]
+    payload["token_save_reasons"] = status["live_gate"]["reasons"]
+    payload["file_protection"] = status["file_protection"]
+    payload["cloud_sync"] = status["cloud_sync"]
+    payload["live_context_visible"] = status["live_context_visible"]
     return _with_local_model(payload, status_for(db, settings))
 
 

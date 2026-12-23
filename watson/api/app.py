@@ -13,21 +13,33 @@ from watson.db.migrate import migrate
 from watson.db.session import make_engine, make_session_factory
 from watson.errors import AppError
 from watson.seed.demo import seed_demo
+from watson.services.cloud_sync import check_data_directory
+from watson.services.disk_encryption import verify_data_volume
+from watson.services.file_protection import current_umask_safe, protect_data_files
+from watson.services.hubspot.ingest import startup_catch_up
 from watson.services.sync_worker import ensure_foundation
-from watson.tenant import current_organisation_id
+from watson.tenant import LIVE_ORG_ID, current_organisation_id
 
 log = logging.getLogger("watson.db")
 
 
 def create_app(settings: Settings) -> FastAPI:
+    current_umask_safe()
     engine = make_engine(settings.database_path)
     migrate(engine)
-    _restrict_database_file(settings.database_path)
+    protection = protect_data_files(settings.database_path)
     session_factory = make_session_factory(engine)
     with session_factory() as session:
         created = seed_demo(session)
         ensure_foundation(session, current_organisation_id())
+        ensure_foundation(session, LIVE_ORG_ID)
         session.commit()
+    protection = protect_data_files(settings.database_path)
+    encryption = verify_data_volume(settings.database_path)
+    cloud = check_data_directory(settings.database_path.parent)
+    log.info("Disk encryption %s on %s", encryption["result"], encryption["volume"])
+    log.info("File protection %s", "valid" if protection["allowed"] else "invalid")
+    log.info("Cloud-sync check %s for %s", cloud["result"], cloud["path"])
     if created:
         log.info("Fictional demo portfolio loaded (data_origin=demo)")
     else:
@@ -35,6 +47,24 @@ def create_app(settings: Settings) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        with session_factory() as session:
+            try:
+                catch_up = startup_catch_up(session, settings.database_path, LIVE_ORG_ID)
+                app.state.startup_catch_up = catch_up
+                if catch_up.get("skipped"):
+                    log.info("Startup catch-up skipped. %s", catch_up.get("message") or "")
+                elif catch_up.get("ok"):
+                    log.info("Startup catch-up finished. %s", catch_up.get("message") or "")
+                else:
+                    log.info("Startup catch-up did not store new context. %s", catch_up.get("message") or "")
+            except Exception:
+                log.exception("Startup catch-up failed. The dashboard still starts.")
+                app.state.startup_catch_up = {
+                    "ok": False,
+                    "ran": False,
+                    "skipped": False,
+                    "message": "Startup catch-up failed. The dashboard still starts.",
+                }
         yield
         engine.dispose()
 
@@ -71,15 +101,6 @@ def create_app(settings: Settings) -> FastAPI:
         return _frontend(dist, full_path)
 
     return app
-
-
-def _restrict_database_file(database_path: Path) -> None:
-    if not database_path.is_file():
-        return
-    try:
-        database_path.chmod(0o600)
-    except OSError:
-        log.warning("Could not restrict permissions on %s", database_path)
 
 
 def _frontend(dist: Path, full_path: str):

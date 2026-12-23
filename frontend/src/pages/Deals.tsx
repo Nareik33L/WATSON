@@ -8,11 +8,37 @@ import { useFilters } from "@/lib/filters";
 import type { Deal } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
+interface LiveOpportunity {
+  id: string;
+  name: string;
+  stage: string;
+  stage_label?: string;
+  owner_name?: string;
+  owner_status?: string;
+  value: string;
+  close_date: string;
+  outstanding_action_status: string;
+  coverage: string;
+  last_record_update_at: string;
+  last_customer_engagement_at: string;
+  last_internal_activity_at: string;
+  last_progression_at: string;
+  evidence: { source_reference: string; deep_link: string };
+}
+
+interface LiveOpportunities {
+  label: string;
+  hidden?: boolean;
+  reason?: string;
+  items: LiveOpportunity[];
+  count: number;
+}
+
 export function Deals() {
   const { query, params, setParams } = useFilters();
   const scope = params.get("scope") === "all" ? "all" : "open";
   const search = [query, scope === "all" ? "scope=all" : ""].filter(Boolean).join("&");
-  const api = useApi<{ items: Deal[] }>(withQuery("/api/deals", search));
+  const api = useApi<{ items: Deal[]; live?: LiveOpportunities }>(withQuery("/api/deals", search));
 
   function setScope(next: "open" | "all") {
     const copy = new URLSearchParams(params);
@@ -25,7 +51,7 @@ export function Deals() {
     <div>
       <PageHeader
         title="Opportunities"
-        description="Open work first. Closed deals stay available when you need the history."
+        description="Helios demo deals stay labelled as demo. Live HubSpot context, when stored, is listed separately."
         actions={
           <div className="flex gap-2">
             <Button variant={scope === "open" ? "primary" : "secondary"} onClick={() => setScope("open")}>
@@ -38,6 +64,32 @@ export function Deals() {
         }
       />
       <FilterBar />
+      {api.data?.live ? (
+        <Card className="mb-4">
+          <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
+          <p className="mt-1 text-xs text-muted">These rows are live HubSpot context, not the Helios demo fixture.</p>
+          {api.data.live.hidden ? (
+            <p className="mt-3 text-sm text-muted">{api.data.live.reason ?? "Live HubSpot context is hidden because a security gate is invalid."}</p>
+          ) : api.data.live.items.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">No live HubSpot opportunities are stored.</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {api.data.live.items.map((item) => (
+                <li key={item.id} className="rounded-lg border border-line px-3 py-2">
+                  <div className="font-medium">{item.name}</div>
+                  <div className="text-xs text-muted">
+                    {item.stage_label || item.stage || "unknown stage"} · {item.value} · close {item.close_date || "unknown"} · owner {item.owner_status === "unavailable" ? "unavailable" : item.owner_name || "unknown"} · {item.outstanding_action_status} · coverage {item.coverage}
+                  </div>
+                  <div className="text-xs text-muted">
+                    Record update {item.last_record_update_at || "unknown"} · customer engagement {item.last_customer_engagement_at || "unknown"} · internal activity {item.last_internal_activity_at || "unknown"} · progression {item.last_progression_at || "unknown"} · {item.evidence.source_reference}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : null}
+      <h2 className="mb-2 text-sm font-semibold">Helios demo fixture</h2>
       <Card className="p-0">
         {api.loading && !api.data ? <Loading label="Loading deals…" /> : null}
         {api.error ? <div className="p-4"><ErrorNote message={api.error} onRetry={api.reload} /></div> : null}

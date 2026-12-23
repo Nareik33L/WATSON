@@ -47,7 +47,7 @@ def test_system_status_starts_disconnected(tmp_path: Path):
             body = status.json()
             assert body["hubspot_connected"] is False
             assert body["excel_connected"] is False
-            assert body["live_integrations"] == "disabled"
+            assert body["live_integrations"] == "disconnected"
             assert {item["key"] for item in body["sources"]} == {"hubspot", "excel_graph"}
             assert all(item["connected"] is False for item in body["sources"])
             coverage = body["hubspot_activity_coverage"]
@@ -60,6 +60,8 @@ def test_system_status_starts_disconnected(tmp_path: Path):
                 "calls",
                 "meetings",
                 "tasks",
+                "owners",
+                "pipelines",
             }
             assert all(row["available"] is False and row["monitored"] is False for row in coverage)
             assert all(row["unavailable_reason"] == "disconnected" for row in coverage)
@@ -75,15 +77,14 @@ def test_hubspot_token_stays_out_of_sqlite_and_responses(tmp_path: Path):
     try:
         with client:
             saved = client.patch("/api/settings", json={"hubspot_token": TOKEN})
-            assert saved.status_code == 200
+            assert saved.status_code == 409
             encoded = saved.text
             assert TOKEN not in encoded
-            assert saved.json()["hubspot_token_stored"] is True
-            assert saved.json()["hubspot_connected"] is False
+            assert saved.json().get("hubspot_token_stored") is not True
             assert TOKEN not in client.get("/api/settings").text
             assert TOKEN not in client.get("/api/system-status").text
             assert TOKEN not in client.get("/api/activity").text
-            assert get_secret(HUBSPOT_TOKEN) == TOKEN
+            assert get_secret(HUBSPOT_TOKEN) == ""
             db_bytes = (tmp_path / "command.db").read_bytes()
             assert TOKEN.encode("utf-8") not in db_bytes
             cleared = client.patch("/api/settings", json={"hubspot_token": ""})
@@ -186,6 +187,7 @@ def test_context_store_migration_is_recorded(tmp_path: Path):
             versions = {row[0] for row in connection.execute(text("SELECT version FROM schema_migrations"))}
         assert "001_initial" in versions
         assert "002_context_store" in versions
+        assert "003_recommendation_decisions" in versions
     finally:
         app.state.engine.dispose()
 

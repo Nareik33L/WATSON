@@ -31,11 +31,11 @@ def health(session: Session) -> dict:
     session.execute(text("SELECT 1"))
     return {
         "status": "ok",
-        "phase": 1,
+        "phase": 2,
         "demo": True,
         "database": "sqlite",
         "external_ai": "disabled",
-        "live_integrations": "disabled",
+        "live_integrations": "read_only",
     }
 
 
@@ -49,13 +49,14 @@ def meta(session: Session, org_id: str) -> dict:
     today = date.today()
     return {
         "product": "Sales Command Centre",
-        "phase": 1,
+        "phase": 2,
         "demo": True,
         "data_origin": org.data_origin if org else "demo",
         "today": today.isoformat(),
         "date_label": f"{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}",
         "disclaimer": (
-            "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. "
+            "Helios demo fixture. Live HubSpot context, when present, is labelled separately. "
+            "Outlook, Gong, Excel, and Calendly are not connected. "
             "No AI model is running."
         ),
         "user": {
@@ -511,15 +512,15 @@ def job_payload(job: SyncJob, integration: Integration) -> dict:
 def settings_payload(session: Session, org_id: str, database_name: str) -> dict:
     info = meta(session, org_id)
     return {
-        "phase": 1,
+        "phase": 2,
         "demo": True,
         "user": info["user"],
         "organisation": info["organisation"],
         "database": "sqlite",
         "database_file": database_name,
-        "encryption": "Secrets use the operating-system credential store. Live customer context is not stored in Phase 1.",
+        "encryption": "Live HubSpot credentials use the operating-system credential store only. Live customer data is stored only after encryption is confirmed.",
         "external_ai": "disabled",
-        "live_integrations": "disabled",
+        "live_integrations": "read_only",
         "poll_interval_minutes": poll_interval(session, org_id),
         "poll_note": "Stored for a later phase. Nothing is polled.",
         "privacy": [
