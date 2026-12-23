@@ -8,6 +8,8 @@ __pycache__/
 data/*.db
 data/*.db-*
 data/*.db-journal
+data/credentials/
+data/tmp/
 frontend/node_modules/
 frontend/dist/
 config/local.yaml

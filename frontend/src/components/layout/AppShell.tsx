@@ -22,19 +22,21 @@ const TITLES: [string, string][] = [
   ["/deals/", "Opportunity"],
   ["/customers/", "Customer"],
   ["/briefing", "Daily Briefing"],
-  ["/deals", "Deals"],
+  ["/deals", "Opportunities"],
   ["/customers", "Customers"],
+  ["/insights", "Insights"],
   ["/commitments", "Commitments"],
-  ["/approvals", "Approvals"],
+  ["/approvals", "CRM updates"],
   ["/forecast", "Forecast"],
   ["/files", "Files & Reports"],
   ["/activity", "Activity"],
+  ["/status", "System status"],
   ["/integrations", "Integrations"],
   ["/settings", "Settings"],
 ];
 
 function pageTitle(pathname: string): string {
-  if (pathname === "/") return "Overview";
+  if (pathname === "/") return "Today";
   const match = TITLES.find(([prefix]) => pathname.startsWith(prefix));
   return match?.[1] ?? "Command Centre";
 }
@@ -86,7 +88,7 @@ export function AppShell() {
           </header>
           <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-950" data-testid="demo-banner">
             {metaApi.data?.disclaimer ??
-              "Fictional demo data. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running."}
+              "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running."}
           </div>
           <main id="content" className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6">
             <Outlet />

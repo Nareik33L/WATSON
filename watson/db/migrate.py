@@ -1,8 +1,7 @@
 """Migration runner.
 
-001 creates the current schema. Later phases add numbered steps recorded in
-schema_migrations. The runner is intentionally small: one forwards path, no
-silent drift.
+001 creates the demo fixture schema. 002 adds the context store beside that
+fixture. Later phases add numbered steps recorded in schema_migrations.
 """
 
 import logging
@@ -12,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
 from watson.db.base import Base
+from watson.db import models as _models  # noqa: F401
 
 log = logging.getLogger("watson.db")
 
@@ -29,13 +29,22 @@ def migrate(engine: Engine) -> None:
             )
         )
         applied = {row[0] for row in connection.execute(text("SELECT version FROM schema_migrations"))}
-        if "001_initial" in applied:
-            log.info("Migrations current at 001_initial")
-            return
-        log.info("Applying migration 001_initial")
-        Base.metadata.create_all(connection)
-        connection.execute(
-            text("INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)"),
-            {"version": "001_initial", "applied_at": datetime.now(timezone.utc).isoformat()},
-        )
-        log.info("Migration 001_initial applied")
+        if "001_initial" not in applied:
+            log.info("Applying migration 001_initial")
+            Base.metadata.create_all(connection)
+            _record(connection, "001_initial")
+            log.info("Migration 001_initial applied")
+        if "002_context_store" not in applied:
+            log.info("Applying migration 002_context_store")
+            Base.metadata.create_all(connection)
+            _record(connection, "002_context_store")
+            log.info("Migration 002_context_store applied")
+        else:
+            log.info("Migrations current at 002_context_store")
+
+
+def _record(connection, version: str) -> None:
+    connection.execute(
+        text("INSERT INTO schema_migrations (version, applied_at) VALUES (:version, :applied_at)"),
+        {"version": version, "applied_at": datetime.now(timezone.utc).isoformat()},
+    )

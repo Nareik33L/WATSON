@@ -38,6 +38,8 @@ from watson.services.approval import RESULT_NOTE, decide
 from watson.services.audit import record
 from watson.services.commitments import create_commitment, update_commitment
 from watson.services.integration import save_poll_interval
+from watson.services.credentials import HUBSPOT_TOKEN, delete_secret, has_secret, save_secret
+from watson.services.status import system_status
 from watson.services.sync import manual_refresh
 from watson.tenant import current_organisation_id
 from watson.dal import queries
@@ -219,6 +221,11 @@ def get_integrations(db: Session = Depends(get_db)) -> dict:
     return integrations(db, current_organisation_id())
 
 
+@router.get("/system-status")
+def get_system_status(db: Session = Depends(get_db)) -> dict:
+    return system_status(db, current_organisation_id())
+
+
 @router.post("/integrations/{key}/refresh")
 def post_refresh(key: str, db: Session = Depends(get_db)) -> dict:
     org_id = current_organisation_id()
@@ -275,6 +282,24 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
             entity_type="setting",
             entity_id="ollama_model",
             detail=f"Local model set to {chosen or 'none'}. No model was downloaded.",
+        )
+    if body.hubspot_token is not None:
+        token = body.hubspot_token.strip()
+        if token:
+            save_secret(HUBSPOT_TOKEN, token)
+            detail = "HubSpot token stored in the local credential store. HubSpot was not contacted."
+        else:
+            delete_secret(HUBSPOT_TOKEN)
+            detail = "HubSpot token removed from the local credential store. HubSpot was not contacted."
+        record(
+            db,
+            organisation_id=org_id,
+            actor=actor,
+            actor_user_id=actor_id,
+            action="update",
+            entity_type="credential",
+            entity_id="hubspot_private_app_token",
+            detail=detail,
         )
     return _settings(request, db)
 
@@ -340,6 +365,8 @@ def _settings(request: Request, db: Session) -> dict:
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
     payload["ollama_model"] = selected_model(db, settings)
+    payload["hubspot_token_stored"] = has_secret(HUBSPOT_TOKEN)
+    payload["hubspot_connected"] = False
     return _with_local_model(payload, status_for(db, settings))
 
 

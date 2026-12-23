@@ -6,8 +6,8 @@ commitment, approval, and source reference, plus the thin service tables
 (integration, sync, audit, file, intelligence).
 
 Every business row carries organisation_id so a later tenant split does not
-require a new shape. data_origin is 'demo' or 'live'. This prototype writes
-only demo.
+require a new shape. data_origin is 'demo' for the Helios fixture. Context-store
+tables sit beside that fixture and are not filled with demo CRM copies.
 """
 
 from datetime import date, datetime
@@ -324,3 +324,238 @@ class Setting(Base):
     value: Mapped[str] = mapped_column(Text, default="")
 
     __table_args__ = (UniqueConstraint("organisation_id", "key", name="uq_setting_org_key"),)
+
+
+class ContextSource(Base):
+    """Live source registry. Phase 1 records disconnected sources only."""
+
+    __tablename__ = "context_sources"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    key: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(32), default="disconnected")
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    records_processed: Mapped[int] = mapped_column(Integer, default=0)
+
+    __table_args__ = (UniqueConstraint("organisation_id", "key", name="uq_context_source_key"),)
+
+
+class SourceCheckpoint(Base):
+    __tablename__ = "source_checkpoints"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_key: Mapped[str] = mapped_column(String(32))
+    cursor: Mapped[str] = mapped_column(String(240), default="")
+    watermark: Mapped[str] = mapped_column(String(64), default="")
+    last_batch_id: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("organisation_id", "source_key", name="uq_source_checkpoint"),)
+
+
+class SyncRun(Base):
+    __tablename__ = "context_sync_runs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_key: Mapped[str] = mapped_column(String(32), index=True)
+    trigger: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32))
+    message: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SyncBatch(Base):
+    __tablename__ = "context_sync_batches"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    run_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_key: Mapped[str] = mapped_column(String(32), index=True)
+    status: Mapped[str] = mapped_column(String(32))
+    events_committed: Mapped[int] = mapped_column(Integer, default=0)
+    checkpoint_after: Mapped[str] = mapped_column(String(240), default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SourceRef(Base):
+    __tablename__ = "context_source_refs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    object_type: Mapped[str] = mapped_column(String(32))
+    external_id: Mapped[str] = mapped_column(String(120))
+    label: Mapped[str] = mapped_column(String(200), default="")
+    deep_link: Mapped[str] = mapped_column(String(400), default="")
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "source_system",
+            "object_type",
+            "external_id",
+            name="uq_context_source_ref",
+        ),
+    )
+
+
+class OpportunitySnapshot(Base):
+    __tablename__ = "opportunity_snapshots"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    source_opportunity_id: Mapped[str] = mapped_column(String(120))
+    customer_ref: Mapped[str] = mapped_column(String(120), default="")
+    display_name: Mapped[str] = mapped_column(String(240), default="")
+    stage: Mapped[str] = mapped_column(String(64), default="")
+    value: Mapped[str] = mapped_column(String(40), default="")
+    currency: Mapped[str] = mapped_column(String(8), default="")
+    close_date: Mapped[str] = mapped_column(String(32), default="")
+    last_customer_engagement_at: Mapped[str] = mapped_column(String(64), default="")
+    last_internal_activity_at: Mapped[str] = mapped_column(String(64), default="")
+    last_progression_at: Mapped[str] = mapped_column(String(64), default="")
+    last_record_update_at: Mapped[str] = mapped_column(String(64), default="")
+    outstanding_action_status: Mapped[str] = mapped_column(String(64), default="")
+    coverage: Mapped[str] = mapped_column(String(32), default="incomplete")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "source_system",
+            "source_opportunity_id",
+            name="uq_opportunity_snapshot",
+        ),
+    )
+
+
+class OpportunitySnapshotHistory(Base):
+    __tablename__ = "opportunity_snapshot_history"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    snapshot_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    source_opportunity_id: Mapped[str] = mapped_column(String(120))
+    stage: Mapped[str] = mapped_column(String(64), default="")
+    value: Mapped[str] = mapped_column(String(40), default="")
+    close_date: Mapped[str] = mapped_column(String(32), default="")
+    last_customer_engagement_at: Mapped[str] = mapped_column(String(64), default="")
+    last_internal_activity_at: Mapped[str] = mapped_column(String(64), default="")
+    last_progression_at: Mapped[str] = mapped_column(String(64), default="")
+    last_record_update_at: Mapped[str] = mapped_column(String(64), default="")
+    outstanding_action_status: Mapped[str] = mapped_column(String(64), default="")
+    coverage: Mapped[str] = mapped_column(String(32), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trigger_event_id: Mapped[str] = mapped_column(String(64), default="")
+
+
+class CustomerContext(Base):
+    __tablename__ = "customer_contexts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    source_customer_id: Mapped[str] = mapped_column(String(120))
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    relationship_summary: Mapped[str] = mapped_column(Text, default="")
+    coverage: Mapped[str] = mapped_column(String(32), default="incomplete")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "source_system",
+            "source_customer_id",
+            name="uq_customer_context",
+        ),
+    )
+
+
+class CustomerContextHistory(Base):
+    __tablename__ = "customer_context_history"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    context_id: Mapped[str] = mapped_column(String(64), index=True)
+    relationship_summary: Mapped[str] = mapped_column(Text, default="")
+    coverage: Mapped[str] = mapped_column(String(32), default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ActivityContext(Base):
+    __tablename__ = "activity_contexts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    source_event_id: Mapped[str] = mapped_column(String(120))
+    occurred_at: Mapped[str] = mapped_column(String(64), default="")
+    event_type: Mapped[str] = mapped_column(String(64), default="")
+    measure: Mapped[str] = mapped_column(String(32), default="record_update")
+    customer_ref: Mapped[str] = mapped_column(String(120), default="")
+    opportunity_ref: Mapped[str] = mapped_column(String(120), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    source_reference: Mapped[str] = mapped_column(String(240), default="")
+    processing_status: Mapped[str] = mapped_column(String(32), default="processed")
+    dedup_key: Mapped[str] = mapped_column(String(240), default="")
+
+    __table_args__ = (UniqueConstraint("organisation_id", "dedup_key", name="uq_activity_dedup"),)
+
+
+class OpportunityLink(Base):
+    __tablename__ = "opportunity_links"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    hubspot_ref: Mapped[str] = mapped_column(String(120), default="")
+    excel_ref: Mapped[str] = mapped_column(String(120), default="")
+    match_state: Mapped[str] = mapped_column(String(32), default="unmatched")
+    rule_id: Mapped[str] = mapped_column(String(64), default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    decided_by: Mapped[str] = mapped_column(String(200), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MonitorFinding(Base):
+    __tablename__ = "monitor_findings"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    opportunity_ref: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(32), default="unknown")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class HubSpotActivityCoverage(Base):
+    __tablename__ = "hubspot_activity_coverage"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    activity_type: Mapped[str] = mapped_column(String(32))
+    available: Mapped[bool] = mapped_column(default=False)
+    monitored: Mapped[bool] = mapped_column(default=False)
+    unavailable_reason: Mapped[str] = mapped_column(String(120), default="disconnected")
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "activity_type", name="uq_hubspot_activity_coverage"),
+    )

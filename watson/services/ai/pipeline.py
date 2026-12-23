@@ -1,4 +1,4 @@
-"""Run one local task: limits, prompt, model, structured output, then a clear failure."""
+"""Run one local task through the provider interface: limits, prompt, model, structured output."""
 
 import json
 import re
@@ -10,8 +10,8 @@ from watson.dal.queries import get_setting
 from watson.db.models import Setting
 from watson.services.ai import prompts
 from watson.services.ai.limits import LIMITS
-from watson.services.ai.ollama import LocalModelError, OllamaClient, assert_local, model_is_installed
 from watson.services.ai.outputs import read_deal_assessment, read_portfolio_note
+from watson.services.ai.provider import LocalModelError, get_provider, model_is_installed
 from watson.services.audit import new_id
 
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
@@ -20,16 +20,17 @@ _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 def status_for(session: Session, settings: Settings) -> dict:
     model = selected_model(session, settings)
     base = {
-        "provider": "ollama",
+        "provider": (settings.ai_provider or "ollama").strip().lower() or "ollama",
         "model": model,
         "base_url": settings.ollama_url,
         "installed": [],
         "result": None,
     }
     try:
-        assert_local(settings.ollama_url)
-        client = OllamaClient(settings.ollama_url, model, LIMITS)
-        installed = client.installed_models()
+        provider = get_provider(settings, LIMITS)
+        installed = provider.list_models()
+        base["provider"] = provider.name
+        base["base_url"] = provider.base_url
     except LocalModelError as exc:
         return {**base, "state": exc.state, "message": exc.message, "installed": exc.installed or []}
     if not installed:
@@ -38,7 +39,7 @@ def status_for(session: Session, settings: Settings) -> dict:
             "state": "model_missing",
             "installed": [],
             "message": (
-                f"Ollama is running at {settings.ollama_url}, but it has no models. "
+                f"The local AI provider is running at {base['base_url']}, but it has no models. "
                 "This app does not download one. The dashboard is still available."
             ),
         }
@@ -48,7 +49,7 @@ def status_for(session: Session, settings: Settings) -> dict:
             "state": "choose",
             "installed": installed,
             "message": (
-                "Ollama is running. Choose one of the models already on this machine in Settings. "
+                "The local AI provider is running. Choose one of the models already on this machine in Settings. "
                 "Nothing will be downloaded."
             ),
         }
@@ -137,9 +138,9 @@ def _run(settings: Settings, current: dict, prompt: str, reader) -> dict:
             "It was not sent to the model."
         )
         return current
-    client = OllamaClient(settings.ollama_url, current["model"], LIMITS)
     try:
-        raw = client.complete(prompt)
+        provider = get_provider(settings, LIMITS)
+        raw = provider.complete(current["model"], prompt)
         parsed = _json_object(raw)
         current["result"] = reader(parsed)
     except LocalModelError as exc:

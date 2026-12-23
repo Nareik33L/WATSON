@@ -51,7 +51,8 @@ export function Overview() {
   return (
     <div>
       <p className="text-sm text-muted">{data.date_label}</p>
-      <h1 className="mt-1 text-2xl font-semibold tracking-tight">{data.greeting}</h1>
+      <h1 className="mt-1 text-2xl font-semibold tracking-tight">Today</h1>
+      <p className="mt-1 text-sm text-muted">{data.greeting}</p>
       <p className="mt-1 max-w-3xl text-sm text-ink">{data.focus}</p>
       <p className="mt-1 text-xs text-muted">{data.method_note}</p>
       <div className="mt-4"><LocalModelNotice status={data.local_model} /></div>

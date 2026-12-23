@@ -21,6 +21,7 @@ class Settings:
     config_files: list[str]
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
+    ai_provider: str = "ollama"
 
 
 def load_settings(args) -> Settings:
@@ -50,6 +51,8 @@ def load_settings(args) -> Settings:
         data["ollama_url"] = os.environ["WATSON_OLLAMA_URL"]
     if os.environ.get("WATSON_OLLAMA_MODEL"):
         data["ollama_model"] = os.environ["WATSON_OLLAMA_MODEL"]
+    if os.environ.get("WATSON_AI_PROVIDER"):
+        data["ai_provider"] = os.environ["WATSON_AI_PROVIDER"]
 
     if getattr(args, "host", None):
         data["host"] = args.host
@@ -81,6 +84,7 @@ def load_settings(args) -> Settings:
         config_files=files,
         ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434").strip(),
         ollama_model=str(data.get("ollama_model") or "").strip(),
+        ai_provider=str(data.get("ai_provider") or "ollama").strip() or "ollama",
     )
 
 

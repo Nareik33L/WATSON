@@ -6,9 +6,11 @@ import {
   FolderOpen,
   Inbox,
   LayoutDashboard,
+  Lightbulb,
   ListChecks,
   Plug,
   Settings,
+  Shield,
   SunMedium,
   type LucideIcon,
 } from "lucide-react";
@@ -17,15 +19,20 @@ import { NAV } from "@/components/layout/nav";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
+  today: LayoutDashboard,
   overview: LayoutDashboard,
   briefing: SunMedium,
+  opportunities: Briefcase,
   deals: Briefcase,
   customers: Building2,
+  insights: Lightbulb,
+  crm: Inbox,
   commitments: ListChecks,
   approvals: Inbox,
   forecast: LineChart,
   files: FolderOpen,
   activity: Activity,
+  status: Shield,
   integrations: Plug,
   settings: Settings,
 };
@@ -47,7 +54,7 @@ export function Sidebar({
         </div>
         <div>
           <div className="text-sm font-semibold text-white">Command Centre</div>
-          <div className="text-[11px] text-[#9fb4cc]">Helios Industrial · Demo</div>
+          <div className="text-[11px] text-[#9fb4cc]">Helios fixture · Demo</div>
         </div>
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Primary">
@@ -74,7 +81,7 @@ export function Sidebar({
                     >
                       <Icon className="h-4 w-4 shrink-0 text-[#b7c6d9]" aria-hidden="true" />
                       <span className="flex-1">{item.label}</span>
-                      {item.icon === "approvals" && pending > 0 ? (
+                      {item.icon === "crm" && pending > 0 ? (
                         <span className="rounded-full bg-white/15 px-1.5 text-[11px] tabular-nums text-white">{pending}</span>
                       ) : null}
                     </NavLink>

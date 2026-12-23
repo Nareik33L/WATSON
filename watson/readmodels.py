@@ -55,7 +55,7 @@ def meta(session: Session, org_id: str) -> dict:
         "today": today.isoformat(),
         "date_label": f"{today.strftime('%A')} {today.day} {today.strftime('%B %Y')}",
         "disclaimer": (
-            "Fictional demo data. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. "
+            "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. "
             "No AI model is running."
         ),
         "user": {
@@ -517,7 +517,7 @@ def settings_payload(session: Session, org_id: str, database_name: str) -> dict:
         "organisation": info["organisation"],
         "database": "sqlite",
         "database_file": database_name,
-        "encryption": "Not enabled in this phase. The file holds fictional data only.",
+        "encryption": "Secrets use the operating-system credential store. Live customer context is not stored in Phase 1.",
         "external_ai": "disabled",
         "live_integrations": "disabled",
         "poll_interval_minutes": poll_interval(session, org_id),

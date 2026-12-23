@@ -18,6 +18,8 @@ interface SettingsPayload {
   privacy: string[];
   ollama_model: string;
   local_model?: LocalModel;
+  hubspot_token_stored?: boolean;
+  hubspot_connected?: boolean;
 }
 
 export function SettingsPage() {
@@ -25,6 +27,7 @@ export function SettingsPage() {
   const { reloadMeta } = useWorkspace();
   const [minutes, setMinutes] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
+  const [token, setToken] = useState("");
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -54,6 +57,30 @@ export function SettingsPage() {
       reloadMeta();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The model was not saved.");
+    }
+  }
+
+  async function saveToken() {
+    setError("");
+    try {
+      await sendJson("/api/settings", "PATCH", { hubspot_token: token });
+      setToken("");
+      setBanner("HubSpot token stored locally. HubSpot was not contacted.");
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The token was not saved.");
+    }
+  }
+
+  async function clearToken() {
+    setError("");
+    try {
+      await sendJson("/api/settings", "PATCH", { hubspot_token: "" });
+      setToken("");
+      setBanner("HubSpot token removed from the local credential store.");
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The token was not removed.");
     }
   }
 
@@ -108,6 +135,25 @@ export function SettingsPage() {
           ) : (
             <p className="mt-3 text-sm text-ink">The dashboard stays available. This app will not download a model.</p>
           )}
+        </Card>
+        <Card>
+          <h2 className="text-sm font-semibold">HubSpot token</h2>
+          <p className="mt-2 text-sm text-muted">
+            {data.hubspot_token_stored ? "A token is stored in the local credential store." : "No HubSpot token is stored."} HubSpot stays disconnected in this phase. Saving a token does not contact HubSpot.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label="HubSpot private app token"
+              value={token}
+              placeholder={data.hubspot_token_stored ? "Token stored locally" : "Private app token"}
+              onChange={(event) => setToken(event.target.value)}
+              className="max-w-md"
+            />
+            <Button variant="primary" onClick={() => void saveToken()} disabled={!token.trim()}>Save token</Button>
+            {data.hubspot_token_stored ? <Button onClick={() => void clearToken()}>Remove token</Button> : null}
+          </div>
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Future poll interval</h2>

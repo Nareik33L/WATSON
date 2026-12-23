@@ -39,13 +39,13 @@ python3 main.py --log-level DEBUG
 
 The server only binds to `127.0.0.1`, `localhost`, or `::1`. A public host is refused.
 
-Optional overrides live in `config/local.yaml` (gitignored). Copy values from `config/default.yaml`. Environment variables `WATSON_HOST`, `WATSON_PORT`, `WATSON_DATABASE`, `WATSON_LOG_LEVEL`, `WATSON_NO_BROWSER=1`, `WATSON_OLLAMA_URL`, and `WATSON_OLLAMA_MODEL` override the file.
+Optional overrides live in `config/local.yaml` (gitignored). Copy values from `config/default.yaml`. Environment variables `WATSON_HOST`, `WATSON_PORT`, `WATSON_DATABASE`, `WATSON_LOG_LEVEL`, `WATSON_NO_BROWSER=1`, `WATSON_AI_PROVIDER`, `WATSON_OLLAMA_URL`, and `WATSON_OLLAMA_MODEL` override the file.
 
-The dashboard starts when no local model is running. It does not download one. If Ollama is already running on this machine, Settings lists the models it has installed and you choose one. The default address is `http://127.0.0.1:11434`. Only loopback addresses are accepted.
+The dashboard starts when no local model is running. It does not download one. Local AI sits behind a provider interface. Ollama is the initial provider. If that provider is already running on this machine, Settings lists the models it has installed and you choose one. The default address is `http://127.0.0.1:11434`. Only loopback addresses are accepted. There is no cloud AI fallback.
 
 ## What you can do
 
-The sidebar covers Overview, Daily Briefing, Deals, Customers, Commitments, Approvals, Forecast, Files & Reports, Activity, Integrations, and Settings.
+The sidebar starts the cockpit reshape: Today, Activity, Opportunities, Customers, Insights, CRM updates, System status, and Settings. Helios demo fixture pages remain available for Daily Briefing, Commitments, Forecast, Files & Reports, and Integrations.
 
 Filters for date, owner, pipeline, region, business unit, product, customer, opportunity, and stage are shared across the portfolio views. Open a customer or a deal for the people, commitments, and timeline. The Approvals page can approve, reject, edit, or defer. Those decisions are stored in the local database and do not leave the machine. Integrations can be refreshed; the refresh writes a local log and fetches nothing.
 
@@ -70,7 +70,7 @@ The dashboard build is `npm run build` inside `frontend/`.
 
 ## What this phase does not do
 
-- No live integrations and no outbound email.
+- No live integrations and no outbound email. HubSpot and Excel stay disconnected. A HubSpot token can be stored locally and is not used to contact HubSpot in this phase.
 - No external AI API. The local model client refuses any host other than this machine and never downloads a model.
 - No encryption. The SQLite file holds fictional data only.
 - No sign-in. Actions are recorded as Alex Harrington, the demo user.

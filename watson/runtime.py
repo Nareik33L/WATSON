@@ -105,11 +105,12 @@ def serve(settings: Settings) -> None:
     log.info("External AI APIs: disabled")
     chosen = settings.ollama_model or "none selected"
     log.info(
-        "Local model: %s at %s. The dashboard starts if nothing is running, and no model is downloaded.",
+        "Local AI provider: %s. Model: %s at %s. The dashboard starts if nothing is running, and no model is downloaded.",
+        settings.ai_provider,
         chosen,
         settings.ollama_url,
     )
-    log.info("Live integrations: disabled")
+    log.info("Live integrations: disabled. HubSpot and Excel stay disconnected in this phase.")
     log.info("Dashboard ready at %s", url)
     log.info("Press Ctrl+C to stop the server")
     if settings.open_browser:

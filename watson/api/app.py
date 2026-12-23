@@ -13,6 +13,8 @@ from watson.db.migrate import migrate
 from watson.db.session import make_engine, make_session_factory
 from watson.errors import AppError
 from watson.seed.demo import seed_demo
+from watson.services.sync_worker import ensure_foundation
+from watson.tenant import current_organisation_id
 
 log = logging.getLogger("watson.db")
 
@@ -20,9 +22,11 @@ log = logging.getLogger("watson.db")
 def create_app(settings: Settings) -> FastAPI:
     engine = make_engine(settings.database_path)
     migrate(engine)
+    _restrict_database_file(settings.database_path)
     session_factory = make_session_factory(engine)
     with session_factory() as session:
         created = seed_demo(session)
+        ensure_foundation(session, current_organisation_id())
         session.commit()
     if created:
         log.info("Fictional demo portfolio loaded (data_origin=demo)")
@@ -67,6 +71,15 @@ def create_app(settings: Settings) -> FastAPI:
         return _frontend(dist, full_path)
 
     return app
+
+
+def _restrict_database_file(database_path: Path) -> None:
+    if not database_path.is_file():
+        return
+    try:
+        database_path.chmod(0o600)
+    except OSError:
+        log.warning("Could not restrict permissions on %s", database_path)
 
 
 def _frontend(dist: Path, full_path: str):
