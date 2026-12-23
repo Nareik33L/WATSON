@@ -35,7 +35,7 @@ export function ActivityPage() {
           {api.data.live.hidden ? (
             <p className="mt-2 text-sm text-muted">{api.data.live.reason ?? "Live HubSpot context is hidden because a security gate is invalid."}</p>
           ) : api.data.live.items.length === 0 ? (
-            <p className="mt-2 text-sm text-muted">No live HubSpot activity is stored.</p>
+            <p className="mt-2 text-sm text-muted">No live HubSpot activity is stored. Missing coverage is incomplete, not proof that no activity occurred.</p>
           ) : (
             <ol className="mt-3 space-y-2">
               {api.data.live.items.map((item) => (

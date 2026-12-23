@@ -50,7 +50,14 @@ OBJECT_PATHS = {
 DEAL_PROPS = "dealname,dealstage,amount,deal_currency_code,closedate,pipeline,hs_lastmodifieddate,hs_next_step"
 COMPANY_PROPS = "name,hs_lastmodifieddate"
 CONTACT_PROPS = "firstname,lastname,hs_lastmodifieddate"
-ACTIVITY_PROPS = "hs_timestamp,hs_lastmodifieddate,hs_note_body,hs_email_subject,hs_call_title,hs_meeting_title,hs_task_subject,hs_task_status"
+ACTIVITY_PROPS = (
+    "hs_timestamp,hs_lastmodifieddate,hs_note_body,hs_email_subject,hs_email_direction,hs_email_status,"
+    "hs_call_title,hs_call_direction,hs_call_status,hs_meeting_title,hs_meeting_outcome,"
+    "hs_task_subject,hs_task_status,hs_task_type"
+)
+ACTIVITY_COVERAGE_TYPES = ("notes", "emails", "calls", "meetings", "tasks")
+CUSTOMER_FACING_KINDS = {"emails", "calls", "meetings"}
+INTERNAL_KINDS = {"notes", "tasks"}
 
 
 class LiveStoreBlocked(Exception):
@@ -179,7 +186,7 @@ def refresh_hubspot(
             for event in chunk:
                 if fail_after is not None and committed + applied >= fail_after:
                     raise BatchError("Refresh stopped before the batch committed.")
-                _apply_live_event(session, organisation_id, event)
+                _apply_live_event(session, organisation_id, event, extracted["coverage"])
                 applied += 1
                 modified = str(event.get("modified_at") or "")
                 if modified and (not batch_watermark or modified > batch_watermark):
@@ -197,6 +204,8 @@ def refresh_hubspot(
             committed += applied
             committed_watermark = batch_watermark
             previous_cursor = batch_watermark
+        _recompute_activity_clocks(session, organisation_id)
+        _apply_coverage(session, organisation_id, extracted["coverage"])
         _update_coverage(session, organisation_id, extracted["coverage"])
         source = _source(session, organisation_id)
         source.status = "connected"
@@ -289,12 +298,13 @@ def _deal_event(row: dict, companies: dict[str, str]) -> dict:
         "source_event_id": deal_id,
         "occurred_at": modified,
         "event_type": "deal_update",
-        "measure": "progression" if stage or value or close_date else "record_update",
+        "measure": "record_update",
         "customer_ref": company_id,
         "opportunity_ref": deal_id,
         "summary": f"HubSpot deal {props.get('dealname') or deal_id} is at {stage or 'an unknown stage'}.",
         "source_reference": f"hubspot:deal:{deal_id}",
         "modified_at": modified,
+        "next_step": next_step,
         "snapshot": {
             "display_name": str(props.get("dealname") or deal_id),
             "customer_ref": company_id,
@@ -306,7 +316,7 @@ def _deal_event(row: dict, companies: dict[str, str]) -> dict:
             "coverage": "incomplete",
             "summary": f"HubSpot deal {props.get('dealname') or deal_id}.",
             "last_record_update_at": modified,
-            "last_progression_at": modified,
+            "last_progression_at": "",
         },
         "source_ref": {
             "object_type": "deal",
@@ -373,13 +383,9 @@ def _activity_event(kind: str, row: dict) -> dict:
     props = row.get("properties") or {}
     event_id = str(row.get("id") or "")
     modified = _modified(row)
-    measure = {
-        "emails": "customer_engagement",
-        "calls": "customer_engagement",
-        "meetings": "customer_engagement",
-        "notes": "internal_activity",
-        "tasks": "internal_activity",
-    }.get(kind, "record_update")
+    opportunity_ref = _first_association(row, "deals")
+    customer_ref = _first_association(row, "companies")
+    measure = classify_activity(kind, props, customer_ref, opportunity_ref)
     title = (
         props.get("hs_email_subject")
         or props.get("hs_call_title")
@@ -389,8 +395,6 @@ def _activity_event(kind: str, row: dict) -> dict:
         or kind
     )
     summary = str(title).strip().replace("\n", " ")[:240]
-    opportunity_ref = _first_association(row, "deals")
-    customer_ref = _first_association(row, "companies")
     return {
         "dedup_key": f"hubspot:{kind}:{event_id}:{modified}",
         "source_event_id": event_id,
@@ -413,7 +417,89 @@ def _activity_event(kind: str, row: dict) -> dict:
     }
 
 
-def _apply_live_event(session: Session, organisation_id: str, event: dict) -> None:
+def classify_activity(kind: str, props: dict, customer_ref: str, opportunity_ref: str) -> str:
+    """Classify one HubSpot activity.
+
+    Customer engagement requires evidenced direction, completion, and an
+    association to the customer or opportunity. Exact portal property mapping
+    is unresolved until live HubSpot records are inspected. Missing evidence
+    stays unverified or unknown.
+    """
+    associated = bool(customer_ref or opportunity_ref)
+    if kind in INTERNAL_KINDS:
+        if kind == "notes":
+            evidenced = bool(str(props.get("hs_note_body") or props.get("hs_timestamp") or "").strip())
+            return "internal_activity" if evidenced else "unknown"
+        status = str(props.get("hs_task_status") or "").strip().upper()
+        if not status:
+            return "unknown"
+        if status == "COMPLETED":
+            return "internal_activity"
+        return "unverified"
+    if kind not in CUSTOMER_FACING_KINDS:
+        return "unknown"
+    direction = _activity_direction(kind, props)
+    completion = _activity_completion(kind, props)
+    if direction is None or completion is None or not associated:
+        return "unknown"
+    if direction is False or completion is False:
+        return "unverified"
+    return "customer_engagement"
+
+
+def _activity_direction(kind: str, props: dict) -> bool | None:
+    if kind == "emails":
+        raw = str(props.get("hs_email_direction") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"EMAIL", "INCOMING_EMAIL", "FORWARDED_EMAIL", "INCOMING", "OUTGOING"}
+    if kind == "calls":
+        raw = str(props.get("hs_call_direction") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"INBOUND", "OUTBOUND"}
+    if kind == "meetings":
+        raw = str(props.get("hs_meeting_direction") or props.get("hs_activity_direction") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"INBOUND", "OUTBOUND", "CUSTOMER", "EXTERNAL"}
+    return None
+
+
+def _activity_completion(kind: str, props: dict) -> bool | None:
+    if kind == "emails":
+        raw = str(props.get("hs_email_status") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"SENT", "RECEIVED", "COMPLETED"}
+    if kind == "calls":
+        raw = str(props.get("hs_call_status") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"COMPLETED", "COMPLETE"}
+    if kind == "meetings":
+        raw = str(props.get("hs_meeting_outcome") or "").strip().upper()
+        if not raw:
+            return None
+        return raw in {"COMPLETED", "COMPLETE"}
+    return None
+
+
+def _coverage_complete(coverage: dict) -> bool:
+    return all(bool((coverage.get(kind) or {}).get("available")) for kind in ACTIVITY_COVERAGE_TYPES)
+
+
+def _outstanding_action(next_step: str, coverage: dict) -> str:
+    if next_step:
+        return "recorded"
+    tasks = coverage.get("tasks") or {}
+    if tasks.get("available"):
+        return "no next action recorded"
+    return "next-action coverage incomplete"
+
+
+def _apply_live_event(session: Session, organisation_id: str, event: dict, coverage: dict | None = None) -> None:
+    coverage = coverage or {}
     dedup_key = str(event.get("dedup_key") or "")
     if not dedup_key:
         raise BatchError("Each HubSpot event needs a dedup key.")
@@ -459,15 +545,25 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict) -> No
             )
         ).first()
         fields = dict(snapshot)
-        if current is not None:
-            fields.setdefault("last_customer_engagement_at", current.last_customer_engagement_at)
-            fields.setdefault("last_internal_activity_at", current.last_internal_activity_at)
-            if event.get("measure") == "record_update":
-                fields["last_progression_at"] = current.last_progression_at
-        if event.get("measure") != "customer_engagement":
-            fields["last_customer_engagement_at"] = (
-                current.last_customer_engagement_at if current is not None else ""
+        modified = str(event.get("modified_at") or event.get("occurred_at") or "")
+        fields["coverage"] = "complete" if _coverage_complete(coverage) else "incomplete"
+        fields["outstanding_action_status"] = _outstanding_action(str(event.get("next_step") or ""), coverage)
+        if current is None:
+            fields["last_progression_at"] = ""
+            fields["last_record_update_at"] = modified
+            fields["last_customer_engagement_at"] = ""
+            fields["last_internal_activity_at"] = ""
+        else:
+            progressed = (
+                current.stage != str(fields.get("stage") or "")
+                or current.value != str(fields.get("value") or "")
+                or current.close_date != str(fields.get("close_date") or "")
             )
+            record_changed = progressed or current.display_name != str(fields.get("display_name") or "") or current.customer_ref != str(fields.get("customer_ref") or "")
+            fields["last_progression_at"] = modified if progressed else current.last_progression_at
+            fields["last_record_update_at"] = modified if record_changed else current.last_record_update_at
+            fields["last_customer_engagement_at"] = current.last_customer_engagement_at
+            fields["last_internal_activity_at"] = current.last_internal_activity_at
         upsert_opportunity_snapshot(
             session,
             organisation_id=organisation_id,
@@ -571,6 +667,86 @@ def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> 
         existing.display_name = customer.get("display_name") or existing.display_name
         existing.relationship_summary = customer.get("relationship_summary") or existing.relationship_summary
         existing.updated_at = now
+    session.flush()
+
+
+def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
+    snapshots = list(
+        session.scalars(select(OpportunitySnapshot).where(OpportunitySnapshot.organisation_id == organisation_id))
+    )
+    activities = list(
+        session.scalars(select(ActivityContext).where(ActivityContext.organisation_id == organisation_id))
+    )
+    for snapshot in snapshots:
+        engagement = ""
+        internal = ""
+        for activity in activities:
+            if activity.opportunity_ref != snapshot.source_opportunity_id:
+                continue
+            stamp = activity.occurred_at or ""
+            if activity.measure == "customer_engagement" and stamp >= engagement:
+                engagement = stamp
+            if activity.measure == "internal_activity" and stamp >= internal:
+                internal = stamp
+        if snapshot.last_customer_engagement_at == engagement and snapshot.last_internal_activity_at == internal:
+            continue
+        upsert_opportunity_snapshot(
+            session,
+            organisation_id=organisation_id,
+            source_system="hubspot",
+            source_opportunity_id=snapshot.source_opportunity_id,
+            fields={
+                "display_name": snapshot.display_name,
+                "customer_ref": snapshot.customer_ref,
+                "stage": snapshot.stage,
+                "value": snapshot.value,
+                "currency": snapshot.currency,
+                "close_date": snapshot.close_date,
+                "last_customer_engagement_at": engagement,
+                "last_internal_activity_at": internal,
+                "last_progression_at": snapshot.last_progression_at,
+                "last_record_update_at": snapshot.last_record_update_at,
+                "outstanding_action_status": snapshot.outstanding_action_status,
+                "coverage": snapshot.coverage,
+                "summary": snapshot.summary,
+            },
+            trigger_event_id="activity-clocks",
+        )
+
+
+def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
+    status = "complete" if _coverage_complete(coverage) else "incomplete"
+    for snapshot in session.scalars(
+        select(OpportunitySnapshot).where(OpportunitySnapshot.organisation_id == organisation_id)
+    ):
+        if snapshot.coverage == status:
+            continue
+        upsert_opportunity_snapshot(
+            session,
+            organisation_id=organisation_id,
+            source_system="hubspot",
+            source_opportunity_id=snapshot.source_opportunity_id,
+            fields={
+                "display_name": snapshot.display_name,
+                "customer_ref": snapshot.customer_ref,
+                "stage": snapshot.stage,
+                "value": snapshot.value,
+                "currency": snapshot.currency,
+                "close_date": snapshot.close_date,
+                "last_customer_engagement_at": snapshot.last_customer_engagement_at,
+                "last_internal_activity_at": snapshot.last_internal_activity_at,
+                "last_progression_at": snapshot.last_progression_at,
+                "last_record_update_at": snapshot.last_record_update_at,
+                "outstanding_action_status": snapshot.outstanding_action_status,
+                "coverage": status,
+                "summary": snapshot.summary,
+            },
+            trigger_event_id="coverage",
+        )
+    for customer in session.scalars(
+        select(CustomerContext).where(CustomerContext.organisation_id == organisation_id)
+    ):
+        customer.coverage = status
     session.flush()
 
 

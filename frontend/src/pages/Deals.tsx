@@ -18,6 +18,8 @@ interface LiveOpportunity {
   coverage: string;
   last_record_update_at: string;
   last_customer_engagement_at: string;
+  last_internal_activity_at: string;
+  last_progression_at: string;
   evidence: { source_reference: string; deep_link: string };
 }
 
@@ -76,7 +78,7 @@ export function Deals() {
                     {item.stage} · {item.value} · close {item.close_date || "unknown"} · {item.outstanding_action_status} · coverage {item.coverage}
                   </div>
                   <div className="text-xs text-muted">
-                    Record update {item.last_record_update_at || "none"} · customer engagement {item.last_customer_engagement_at || "none"} · {item.evidence.source_reference}
+                    Record update {item.last_record_update_at || "unknown"} · customer engagement {item.last_customer_engagement_at || "unknown"} · internal activity {item.last_internal_activity_at || "unknown"} · progression {item.last_progression_at || "unknown"} · {item.evidence.source_reference}
                   </div>
                 </li>
               ))}

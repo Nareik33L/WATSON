@@ -335,7 +335,8 @@ def test_field_change_and_customer_activity_clocks(tmp_path: Path, monkeypatch):
                 select(OpportunitySnapshot).where(OpportunitySnapshot.source_opportunity_id == "deal-1")
             ).one()
             engagement = snap.last_customer_engagement_at
-            assert engagement
+            assert engagement == ""
+            assert snap.last_progression_at == ""
             assert snap.outstanding_action_status == "no next action recorded"
             state.objects["deals"][0]["properties"]["amount"] = "130000"
             state.objects["deals"][0]["properties"]["hs_lastmodifieddate"] = "2026-12-22T12:00:00.000Z"
@@ -345,6 +346,7 @@ def test_field_change_and_customer_activity_clocks(tmp_path: Path, monkeypatch):
                 select(OpportunitySnapshot).where(OpportunitySnapshot.source_opportunity_id == "deal-1")
             ).one()
             assert snap.last_record_update_at == "2026-12-22T12:00:00.000Z"
+            assert snap.last_progression_at == "2026-12-22T12:00:00.000Z"
             assert snap.last_customer_engagement_at == engagement
             state.objects["emails"].append(
                 {
@@ -353,6 +355,8 @@ def test_field_change_and_customer_activity_clocks(tmp_path: Path, monkeypatch):
                         "hs_email_subject": "Customer confirmed the meeting",
                         "hs_timestamp": "2026-12-23T09:00:00.000Z",
                         "hs_lastmodifieddate": "2026-12-23T09:00:00.000Z",
+                        "hs_email_direction": "INCOMING_EMAIL",
+                        "hs_email_status": "RECEIVED",
                     },
                     "associations": {
                         "companies": {"results": [{"id": "co-1"}]},
