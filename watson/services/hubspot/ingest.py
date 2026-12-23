@@ -1,0 +1,608 @@
+"""Read-only HubSpot ingest into the context store.
+
+Live customer data is stored only when encryption is confirmed, the OS
+credential store is available, migration 003 is applied, and a token exists.
+Raw payloads are discarded after extraction.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from watson.db.models import (
+    ActivityContext,
+    ContextSource,
+    CustomerContext,
+    HubSpotActivityCoverage,
+    OpportunitySnapshot,
+    SourceCheckpoint,
+    SourceRef,
+    SyncBatch,
+    SyncRun,
+)
+from watson.services.audit import new_id
+from watson.services.credentials import HUBSPOT_TOKEN, get_secret, live_store_available
+from watson.services.disk_encryption import CONFIRMED_ENCRYPTED, verify_data_volume
+from watson.services.hubspot.client import HubSpotClient, HubSpotError
+from watson.services.snapshots import upsert_opportunity_snapshot
+from watson.services.sync_worker import HUBSPOT_ACTIVITY_TYPES, BatchError, ensure_foundation
+from watson.tenant import LIVE_ORG_ID
+
+OBJECT_PATHS = {
+    "companies": "/crm/v3/objects/companies",
+    "contacts": "/crm/v3/objects/contacts",
+    "deals": "/crm/v3/objects/deals",
+    "notes": "/crm/v3/objects/notes",
+    "emails": "/crm/v3/objects/emails",
+    "calls": "/crm/v3/objects/calls",
+    "meetings": "/crm/v3/objects/meetings",
+    "tasks": "/crm/v3/objects/tasks",
+}
+DEAL_PROPS = "dealname,dealstage,amount,deal_currency_code,closedate,pipeline,hs_lastmodifieddate,hs_next_step"
+COMPANY_PROPS = "name,hs_lastmodifieddate"
+CONTACT_PROPS = "firstname,lastname,hs_lastmodifieddate"
+ACTIVITY_PROPS = "hs_timestamp,hs_lastmodifieddate,hs_note_body,hs_email_subject,hs_call_title,hs_meeting_title,hs_task_subject,hs_task_status"
+
+
+class LiveStoreBlocked(Exception):
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+def hubspot_base_url() -> str:
+    return (os.environ.get("WATSON_HUBSPOT_URL") or "https://api.hubapi.com").strip()
+
+
+def schema_ready(session: Session) -> bool:
+    versions = {row[0] for row in session.execute(text("SELECT version FROM schema_migrations"))}
+    return "003_recommendation_decisions" in versions
+
+
+def live_gate(session: Session, database_path: Path) -> dict:
+    encryption = verify_data_volume(database_path)
+    store_ok = live_store_available()
+    schema_ok = schema_ready(session)
+    token_present = bool(get_secret(HUBSPOT_TOKEN))
+    allowed = (
+        encryption["result"] == CONFIRMED_ENCRYPTED
+        and store_ok
+        and schema_ok
+        and token_present
+    )
+    reasons = []
+    if encryption["result"] != CONFIRMED_ENCRYPTED:
+        reasons.append(encryption["message"])
+    if not store_ok:
+        reasons.append("The operating-system credential store is unavailable. HubSpot stays disconnected.")
+    if not schema_ok:
+        reasons.append("Decision-history schema 003 is not applied.")
+    if not token_present:
+        reasons.append("No HubSpot token is stored.")
+    return {
+        "allowed": allowed,
+        "encryption": encryption,
+        "credential_store_available": store_ok,
+        "schema_ready": schema_ok,
+        "token_present": token_present,
+        "reasons": reasons,
+    }
+
+
+def refresh_hubspot(
+    session: Session,
+    database_path: Path,
+    organisation_id: str = LIVE_ORG_ID,
+    fail_after: int | None = None,
+) -> dict:
+    ensure_foundation(session, organisation_id)
+    gate = live_gate(session, database_path)
+    source = _source(session, organisation_id)
+    if not gate["allowed"]:
+        source.status = "disconnected"
+        source.last_error = " ".join(gate["reasons"])
+        session.flush()
+        return {"ok": False, "connected": False, "stored": False, "message": source.last_error, "gate": gate}
+
+    token = get_secret(HUBSPOT_TOKEN)
+    client = HubSpotClient(token, hubspot_base_url())
+    checkpoint = _checkpoint(session, organisation_id)
+    previous_cursor = checkpoint.cursor
+    previous_watermark = checkpoint.watermark
+    now = datetime.now(timezone.utc)
+    run = SyncRun(
+        id=new_id("run"),
+        organisation_id=organisation_id,
+        source_key="hubspot",
+        trigger="manual",
+        status="running",
+        message="",
+        started_at=now,
+    )
+    session.add(run)
+    session.flush()
+    session.commit()
+    committed = 0
+    methods: list[str] = []
+    try:
+        extracted = _extract(client, previous_watermark)
+        methods = list(client.methods_used)
+        events = extracted["events"]
+        batch_size = 50
+        for start in range(0, max(len(events), 1), batch_size):
+            chunk = events[start : start + batch_size]
+            if not chunk and start > 0:
+                break
+            batch = SyncBatch(
+                id=new_id("bat"),
+                organisation_id=organisation_id,
+                run_id=run.id,
+                source_key="hubspot",
+                status="running",
+                events_committed=0,
+                checkpoint_after=previous_cursor,
+                started_at=datetime.now(timezone.utc),
+            )
+            session.add(batch)
+            session.flush()
+            applied = 0
+            for event in chunk:
+                if fail_after is not None and committed + applied >= fail_after:
+                    raise BatchError("Refresh stopped before the batch committed.")
+                _apply_live_event(session, organisation_id, event)
+                applied += 1
+            latest = extracted["watermark"] or previous_cursor
+            checkpoint = _checkpoint(session, organisation_id)
+            checkpoint.cursor = latest
+            checkpoint.watermark = latest
+            checkpoint.last_batch_id = batch.id
+            checkpoint.updated_at = datetime.now(timezone.utc)
+            batch.status = "committed"
+            batch.events_committed = applied
+            batch.checkpoint_after = latest
+            batch.finished_at = checkpoint.updated_at
+            session.commit()
+            committed += applied
+            previous_cursor = latest
+            if not chunk:
+                break
+        _update_coverage(session, organisation_id, extracted["coverage"])
+        source = _source(session, organisation_id)
+        source.status = "connected"
+        source.last_error = ""
+        source.last_success_at = datetime.now(timezone.utc)
+        source.records_processed = source.records_processed + committed
+        run = session.get(SyncRun, run.id)
+        if run is not None:
+            run.status = "success"
+            run.message = f"Committed {committed} HubSpot context rows. Nothing was written back."
+            run.finished_at = source.last_success_at
+        session.commit()
+        return {
+            "ok": True,
+            "connected": True,
+            "stored": True,
+            "records": committed,
+            "methods": methods,
+            "message": f"Committed {committed} HubSpot context rows. Nothing was written back.",
+            "gate": gate,
+        }
+    except (HubSpotError, BatchError) as exc:
+        session.rollback()
+        source = _source(session, organisation_id)
+        source.status = "disconnected" if isinstance(exc, HubSpotError) else source.status
+        source.last_error = getattr(exc, "message", str(exc))
+        session.commit()
+        return {
+            "ok": False,
+            "connected": False,
+            "stored": False,
+            "message": source.last_error,
+            "gate": gate,
+        }
+
+
+def _extract(client: HubSpotClient, watermark: str) -> dict:
+    coverage = {}
+    companies = {}
+    events = []
+    latest = watermark
+    for kind, path in OBJECT_PATHS.items():
+        props = {
+            "deals": DEAL_PROPS,
+            "companies": COMPANY_PROPS,
+            "contacts": CONTACT_PROPS,
+        }.get(kind, ACTIVITY_PROPS)
+        try:
+            associations = "companies,contacts,deals" if kind not in {"companies"} else ""
+            rows = client.collect(path, {"properties": props, "associations": associations})
+            coverage[kind] = {"available": True, "reason": ""}
+        except HubSpotError as exc:
+            if exc.status in {401, 403}:
+                if kind in {"deals", "companies", "contacts"}:
+                    raise
+                coverage[kind] = {"available": False, "reason": "permissions or scopes"}
+                continue
+            raise
+        for row in rows:
+            modified = _modified(row)
+            if modified and (not latest or modified > latest):
+                latest = modified
+            if watermark and modified and modified < watermark:
+                continue
+            # Equal timestamps are re-read. That overlap plus dedup keys catches
+            # records updated at the checkpoint boundary.
+            if kind == "companies":
+                companies[str(row.get("id"))] = _company_name(row)
+                events.append(_company_event(row))
+            elif kind == "contacts":
+                events.append(_contact_event(row))
+            elif kind == "deals":
+                events.append(_deal_event(row, companies))
+            else:
+                events.append(_activity_event(kind, row))
+    return {"events": events, "coverage": coverage, "watermark": latest}
+
+
+def _deal_event(row: dict, companies: dict[str, str]) -> dict:
+    props = row.get("properties") or {}
+    deal_id = str(row.get("id") or "")
+    company_id = _first_association(row, "companies")
+    stage = str(props.get("dealstage") or "")
+    value = str(props.get("amount") or "")
+    close_date = str(props.get("closedate") or "")[:10]
+    modified = _modified(row)
+    next_step = str(props.get("hs_next_step") or "").strip()
+    return {
+        "dedup_key": f"hubspot:deal:{deal_id}:{modified or stage}:{value}:{close_date}",
+        "source_event_id": deal_id,
+        "occurred_at": modified,
+        "event_type": "deal_update",
+        "measure": "progression" if stage or value or close_date else "record_update",
+        "customer_ref": company_id,
+        "opportunity_ref": deal_id,
+        "summary": f"HubSpot deal {props.get('dealname') or deal_id} is at {stage or 'an unknown stage'}.",
+        "source_reference": f"hubspot:deal:{deal_id}",
+        "snapshot": {
+            "display_name": str(props.get("dealname") or deal_id),
+            "customer_ref": company_id,
+            "stage": stage,
+            "value": value,
+            "currency": str(props.get("deal_currency_code") or ""),
+            "close_date": close_date,
+            "outstanding_action_status": "recorded" if next_step else "no next action recorded",
+            "coverage": "incomplete",
+            "summary": f"HubSpot deal {props.get('dealname') or deal_id}.",
+            "last_record_update_at": modified,
+            "last_progression_at": modified,
+        },
+        "source_ref": {
+            "object_type": "deal",
+            "external_id": deal_id,
+            "label": str(props.get("dealname") or deal_id),
+            "deep_link": f"https://app.hubspot.com/contacts/deal/{deal_id}",
+        },
+    }
+
+
+def _company_event(row: dict) -> dict:
+    props = row.get("properties") or {}
+    company_id = str(row.get("id") or "")
+    modified = _modified(row)
+    name = str(props.get("name") or company_id)
+    return {
+        "dedup_key": f"hubspot:company:{company_id}:{modified}",
+        "source_event_id": company_id,
+        "occurred_at": modified,
+        "event_type": "company_update",
+        "measure": "record_update",
+        "customer_ref": company_id,
+        "opportunity_ref": "",
+        "summary": f"HubSpot company {name}.",
+        "source_reference": f"hubspot:company:{company_id}",
+        "customer": {"source_customer_id": company_id, "display_name": name, "relationship_summary": f"HubSpot company {name}."},
+        "source_ref": {
+            "object_type": "company",
+            "external_id": company_id,
+            "label": name,
+            "deep_link": f"https://app.hubspot.com/contacts/company/{company_id}",
+        },
+    }
+
+
+def _contact_event(row: dict) -> dict:
+    props = row.get("properties") or {}
+    contact_id = str(row.get("id") or "")
+    modified = _modified(row)
+    name = " ".join(part for part in [props.get("firstname"), props.get("lastname")] if part).strip() or contact_id
+    company_id = _first_association(row, "companies")
+    return {
+        "dedup_key": f"hubspot:contact:{contact_id}:{modified}",
+        "source_event_id": contact_id,
+        "occurred_at": modified,
+        "event_type": "contact_update",
+        "measure": "record_update",
+        "customer_ref": company_id,
+        "opportunity_ref": "",
+        "summary": f"HubSpot contact {name}.",
+        "source_reference": f"hubspot:contact:{contact_id}",
+        "source_ref": {
+            "object_type": "contact",
+            "external_id": contact_id,
+            "label": name,
+            "deep_link": f"https://app.hubspot.com/contacts/contact/{contact_id}",
+        },
+    }
+
+
+def _activity_event(kind: str, row: dict) -> dict:
+    props = row.get("properties") or {}
+    event_id = str(row.get("id") or "")
+    modified = _modified(row)
+    measure = {
+        "emails": "customer_engagement",
+        "calls": "customer_engagement",
+        "meetings": "customer_engagement",
+        "notes": "internal_activity",
+        "tasks": "internal_activity",
+    }.get(kind, "record_update")
+    title = (
+        props.get("hs_email_subject")
+        or props.get("hs_call_title")
+        or props.get("hs_meeting_title")
+        or props.get("hs_task_subject")
+        or props.get("hs_note_body")
+        or kind
+    )
+    summary = str(title).strip().replace("\n", " ")[:240]
+    opportunity_ref = _first_association(row, "deals")
+    customer_ref = _first_association(row, "companies")
+    return {
+        "dedup_key": f"hubspot:{kind}:{event_id}:{modified}",
+        "source_event_id": event_id,
+        "occurred_at": str(props.get("hs_timestamp") or modified),
+        "event_type": kind,
+        "measure": measure,
+        "customer_ref": customer_ref,
+        "opportunity_ref": opportunity_ref,
+        "summary": summary,
+        "source_reference": f"hubspot:{kind}:{event_id}",
+        "source_ref": {
+            "object_type": kind,
+            "external_id": event_id,
+            "label": summary or event_id,
+            "deep_link": "",
+        },
+        "engagement_at": modified if measure == "customer_engagement" else "",
+        "internal_at": modified if measure == "internal_activity" else "",
+    }
+
+
+def _apply_live_event(session: Session, organisation_id: str, event: dict) -> None:
+    dedup_key = str(event.get("dedup_key") or "")
+    if not dedup_key:
+        raise BatchError("Each HubSpot event needs a dedup key.")
+    existing = session.scalars(
+        select(ActivityContext).where(
+            ActivityContext.organisation_id == organisation_id,
+            ActivityContext.dedup_key == dedup_key,
+        )
+    ).first()
+    if existing is None:
+        session.add(
+            ActivityContext(
+                id=new_id("act"),
+                organisation_id=organisation_id,
+                source_system="hubspot",
+                source_event_id=str(event.get("source_event_id") or dedup_key),
+                occurred_at=str(event.get("occurred_at") or ""),
+                event_type=str(event.get("event_type") or "hubspot"),
+                measure=str(event.get("measure") or "record_update"),
+                customer_ref=str(event.get("customer_ref") or ""),
+                opportunity_ref=str(event.get("opportunity_ref") or ""),
+                summary=str(event.get("summary") or ""),
+                source_reference=str(event.get("source_reference") or ""),
+                processing_status="processed",
+                dedup_key=dedup_key,
+            )
+        )
+        session.flush()
+    ref = event.get("source_ref")
+    if isinstance(ref, dict):
+        _upsert_ref(session, organisation_id, ref)
+    customer = event.get("customer")
+    if isinstance(customer, dict):
+        _upsert_customer(session, organisation_id, customer)
+    snapshot = event.get("snapshot")
+    opportunity_ref = str(event.get("opportunity_ref") or "")
+    if isinstance(snapshot, dict) and opportunity_ref:
+        current = session.scalars(
+            select(OpportunitySnapshot).where(
+                OpportunitySnapshot.organisation_id == organisation_id,
+                OpportunitySnapshot.source_system == "hubspot",
+                OpportunitySnapshot.source_opportunity_id == opportunity_ref,
+            )
+        ).first()
+        fields = dict(snapshot)
+        if current is not None:
+            fields.setdefault("last_customer_engagement_at", current.last_customer_engagement_at)
+            fields.setdefault("last_internal_activity_at", current.last_internal_activity_at)
+            if event.get("measure") == "record_update":
+                fields["last_progression_at"] = current.last_progression_at
+        if event.get("measure") != "customer_engagement":
+            fields["last_customer_engagement_at"] = (
+                current.last_customer_engagement_at if current is not None else ""
+            )
+        upsert_opportunity_snapshot(
+            session,
+            organisation_id=organisation_id,
+            source_system="hubspot",
+            source_opportunity_id=opportunity_ref,
+            fields=fields,
+            trigger_event_id=dedup_key,
+        )
+    elif opportunity_ref and event.get("measure") in {"customer_engagement", "internal_activity"}:
+        current = session.scalars(
+            select(OpportunitySnapshot).where(
+                OpportunitySnapshot.organisation_id == organisation_id,
+                OpportunitySnapshot.source_system == "hubspot",
+                OpportunitySnapshot.source_opportunity_id == opportunity_ref,
+            )
+        ).first()
+        if current is not None:
+            fields = {
+                "display_name": current.display_name,
+                "customer_ref": current.customer_ref,
+                "stage": current.stage,
+                "value": current.value,
+                "currency": current.currency,
+                "close_date": current.close_date,
+                "last_customer_engagement_at": event.get("occurred_at")
+                if event.get("measure") == "customer_engagement"
+                else current.last_customer_engagement_at,
+                "last_internal_activity_at": event.get("occurred_at")
+                if event.get("measure") == "internal_activity"
+                else current.last_internal_activity_at,
+                "last_progression_at": current.last_progression_at,
+                "last_record_update_at": current.last_record_update_at,
+                "outstanding_action_status": current.outstanding_action_status,
+                "coverage": current.coverage,
+                "summary": current.summary,
+            }
+            upsert_opportunity_snapshot(
+                session,
+                organisation_id=organisation_id,
+                source_system="hubspot",
+                source_opportunity_id=opportunity_ref,
+                fields=fields,
+                trigger_event_id=dedup_key,
+            )
+
+
+def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
+    existing = session.scalars(
+        select(SourceRef).where(
+            SourceRef.organisation_id == organisation_id,
+            SourceRef.source_system == "hubspot",
+            SourceRef.object_type == ref["object_type"],
+            SourceRef.external_id == ref["external_id"],
+        )
+    ).first()
+    now = datetime.now(timezone.utc)
+    if existing is None:
+        session.add(
+            SourceRef(
+                id=new_id("ref"),
+                organisation_id=organisation_id,
+                source_system="hubspot",
+                object_type=ref["object_type"],
+                external_id=ref["external_id"],
+                label=ref.get("label") or "",
+                deep_link=ref.get("deep_link") or "",
+                last_seen_at=now,
+            )
+        )
+    else:
+        existing.label = ref.get("label") or existing.label
+        existing.deep_link = ref.get("deep_link") or existing.deep_link
+        existing.last_seen_at = now
+    session.flush()
+
+
+def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> None:
+    existing = session.scalars(
+        select(CustomerContext).where(
+            CustomerContext.organisation_id == organisation_id,
+            CustomerContext.source_system == "hubspot",
+            CustomerContext.source_customer_id == customer["source_customer_id"],
+        )
+    ).first()
+    now = datetime.now(timezone.utc)
+    if existing is None:
+        session.add(
+            CustomerContext(
+                id=new_id("cus"),
+                organisation_id=organisation_id,
+                source_system="hubspot",
+                source_customer_id=customer["source_customer_id"],
+                display_name=customer.get("display_name") or "",
+                relationship_summary=customer.get("relationship_summary") or "",
+                coverage="incomplete",
+                content_hash="",
+                updated_at=now,
+            )
+        )
+    else:
+        existing.display_name = customer.get("display_name") or existing.display_name
+        existing.relationship_summary = customer.get("relationship_summary") or existing.relationship_summary
+        existing.updated_at = now
+    session.flush()
+
+
+def _update_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
+    now = datetime.now(timezone.utc)
+    for activity_type in HUBSPOT_ACTIVITY_TYPES:
+        row = session.scalars(
+            select(HubSpotActivityCoverage).where(
+                HubSpotActivityCoverage.organisation_id == organisation_id,
+                HubSpotActivityCoverage.activity_type == activity_type,
+            )
+        ).first()
+        info = coverage.get(activity_type) or {"available": False, "reason": "not read"}
+        if row is None:
+            continue
+        row.available = bool(info.get("available"))
+        row.monitored = bool(info.get("available"))
+        row.unavailable_reason = "" if row.available else (info.get("reason") or "unavailable")
+        row.last_success_at = now if row.available else row.last_success_at
+    session.flush()
+
+
+def _source(session: Session, organisation_id: str) -> ContextSource:
+    row = session.scalars(
+        select(ContextSource).where(
+            ContextSource.organisation_id == organisation_id,
+            ContextSource.key == "hubspot",
+        )
+    ).first()
+    if row is None:
+        raise BatchError("HubSpot source is not registered.")
+    return row
+
+
+def _checkpoint(session: Session, organisation_id: str) -> SourceCheckpoint:
+    row = session.scalars(
+        select(SourceCheckpoint).where(
+            SourceCheckpoint.organisation_id == organisation_id,
+            SourceCheckpoint.source_key == "hubspot",
+        )
+    ).first()
+    if row is None:
+        raise BatchError("HubSpot checkpoint is missing.")
+    return row
+
+
+def _modified(row: dict) -> str:
+    props = row.get("properties") or {}
+    return str(props.get("hs_lastmodifieddate") or row.get("updatedAt") or "")
+
+
+def _company_name(row: dict) -> str:
+    props = row.get("properties") or {}
+    return str(props.get("name") or row.get("id") or "")
+
+
+def _first_association(row: dict, kind: str) -> str:
+    associations = row.get("associations") or {}
+    group = associations.get(kind) or {}
+    results = group.get("results") if isinstance(group, dict) else None
+    if isinstance(results, list) and results:
+        first = results[0]
+        if isinstance(first, dict):
+            return str(first.get("id") or "")
+    return ""

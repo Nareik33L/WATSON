@@ -47,7 +47,7 @@ def test_system_status_starts_disconnected(tmp_path: Path):
             body = status.json()
             assert body["hubspot_connected"] is False
             assert body["excel_connected"] is False
-            assert body["live_integrations"] == "disabled"
+            assert body["live_integrations"] == "disconnected"
             assert {item["key"] for item in body["sources"]} == {"hubspot", "excel_graph"}
             assert all(item["connected"] is False for item in body["sources"])
             coverage = body["hubspot_activity_coverage"]
@@ -186,6 +186,7 @@ def test_context_store_migration_is_recorded(tmp_path: Path):
             versions = {row[0] for row in connection.execute(text("SELECT version FROM schema_migrations"))}
         assert "001_initial" in versions
         assert "002_context_store" in versions
+        assert "003_recommendation_decisions" in versions
     finally:
         app.state.engine.dispose()
 

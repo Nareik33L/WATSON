@@ -1,15 +1,14 @@
 """Local secret storage.
 
-HubSpot tokens and later sharing-link secrets go to the operating-system
-credential store. They are never written to SQLite, logs, or API responses.
-This module does not contact HubSpot or Microsoft.
+Live HubSpot tokens go to the operating-system credential store only.
+Tests may force an in-memory backend. There is no plaintext-file fallback
+for live use. This module does not contact HubSpot or Microsoft.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path
 
 log = logging.getLogger("watson.credentials")
 
@@ -18,15 +17,25 @@ HUBSPOT_TOKEN = "hubspot_private_app_token"
 _MEMORY: dict[str, str] = {}
 
 
+class CredentialStoreError(Exception):
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
 def backend_name() -> str:
     forced = os.environ.get("WATSON_CREDENTIAL_BACKEND", "").strip().lower()
     if forced == "memory":
         return "memory"
     if forced == "file":
-        return "file"
+        return "unavailable"
     if _keyring_available():
         return "os"
-    return "file"
+    return "unavailable"
+
+
+def live_store_available() -> bool:
+    return backend_name() in {"os", "memory"}
 
 
 def save_secret(name: str, value: str) -> None:
@@ -43,11 +52,9 @@ def save_secret(name: str, value: str) -> None:
 
         keyring.set_password(SERVICE, name, cleaned)
         return
-    path = _file_path(name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(cleaned, encoding="utf-8")
-    os.chmod(path, 0o600)
-    log.info("OS credential store was unavailable. Secret stored in a local file with restricted permissions.")
+    raise CredentialStoreError(
+        "The operating-system credential store is unavailable. The token was not saved, and HubSpot stays disconnected."
+    )
 
 
 def get_secret(name: str) -> str:
@@ -58,10 +65,7 @@ def get_secret(name: str) -> str:
         import keyring
 
         return keyring.get_password(SERVICE, name) or ""
-    path = _file_path(name)
-    if not path.is_file():
-        return ""
-    return path.read_text(encoding="utf-8").strip()
+    return ""
 
 
 def delete_secret(name: str) -> None:
@@ -77,9 +81,6 @@ def delete_secret(name: str) -> None:
         except Exception:
             return
         return
-    path = _file_path(name)
-    if path.is_file():
-        path.unlink()
 
 
 def has_secret(name: str) -> bool:
@@ -104,9 +105,3 @@ def _keyring_available() -> bool:
         return False
     except Exception:
         return False
-
-
-def _file_path(name: str) -> Path:
-    root = Path(__file__).resolve().parents[2] / "data" / "credentials"
-    safe = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in name)
-    return root / safe

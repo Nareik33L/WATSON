@@ -559,3 +559,46 @@ class HubSpotActivityCoverage(Base):
     __table_args__ = (
         UniqueConstraint("organisation_id", "activity_type", name="uq_hubspot_activity_coverage"),
     )
+
+
+class Recommendation(Base):
+    __tablename__ = "recommendations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    opportunity_ref: Mapped[str] = mapped_column(String(120), default="")
+    customer_ref: Mapped[str] = mapped_column(String(120), default="")
+    kind: Mapped[str] = mapped_column(String(64), default="recommendation")
+    original_text: Mapped[str] = mapped_column(Text, default="")
+    current_text: Mapped[str] = mapped_column(Text, default="")
+    identity_key: Mapped[str] = mapped_column(String(400), index=True)
+    action_key: Mapped[str] = mapped_column(String(120), default="")
+    basis_key: Mapped[str] = mapped_column(String(120), default="")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="")
+    circumstances: Mapped[str] = mapped_column(Text, default="")
+    circumstances_hash: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(32), default="open")
+    data_origin: Mapped[str] = mapped_column(String(16), default="live")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RecommendationDecision(Base):
+    __tablename__ = "recommendation_decisions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    recommendation_id: Mapped[str] = mapped_column(String(64), index=True)
+    identity_key: Mapped[str] = mapped_column(String(400), index=True)
+    decision: Mapped[str] = mapped_column(String(32))
+    decision_scope: Mapped[str] = mapped_column(String(32), default="individual")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    original_text: Mapped[str] = mapped_column(Text, default="")
+    edited_text: Mapped[str] = mapped_column(Text, default="")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="")
+    circumstances: Mapped[str] = mapped_column(Text, default="")
+    circumstances_hash: Mapped[str] = mapped_column(String(64), default="")
+    decided_by: Mapped[str] = mapped_column(String(200), default="")
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reconsider_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    local_only: Mapped[bool] = mapped_column(default=True)

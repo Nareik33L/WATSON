@@ -25,10 +25,27 @@ const KINDS = [
 
 export function ActivityPage() {
   const [kind, setKind] = useState("all");
-  const api = useApi<{ items: ActivityItem[] }>(`/api/activity?kind=${kind}`);
+  const api = useApi<{ items: ActivityItem[]; live?: { label: string; items: { id: string; occurred_at: string; title: string; summary: string; source_reference: string; measure: string }[] } }>(`/api/activity?kind=${kind}`);
   return (
     <div>
-      <PageHeader title="Activity" description="Interactions, local decisions, simulated sync, and the audit trail. Nothing here was fetched from another system." />
+      <PageHeader title="Activity" description="Helios demo activity stays labelled as demo. Live HubSpot activity summaries, when stored, are listed separately." />
+      {api.data?.live ? (
+        <div className="mb-4 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
+          <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
+          {api.data.live.items.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">No live HubSpot activity is stored.</p>
+          ) : (
+            <ol className="mt-3 space-y-2">
+              {api.data.live.items.map((item) => (
+                <li key={item.id} className="text-sm">
+                  <div className="font-medium">{item.title}</div>
+                  <div className="text-xs text-muted">{item.measure} · {item.source_reference} · {formatWhen(item.occurred_at)}</div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      ) : null}
       <div className="mb-4 flex flex-wrap gap-2">
         {KINDS.map((item) => (
           <button
@@ -41,6 +58,7 @@ export function ActivityPage() {
           </button>
         ))}
       </div>
+      <h2 className="mb-2 text-sm font-semibold">Helios demo fixture</h2>
       {api.loading && !api.data ? <Loading label="Loading activity…" /> : null}
       {api.error ? <ErrorNote message={api.error} onRetry={api.reload} /> : null}
       <ol className="space-y-3">

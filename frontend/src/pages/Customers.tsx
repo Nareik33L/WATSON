@@ -23,11 +23,30 @@ interface CustomerRow {
 
 export function Customers() {
   const { query, params } = useFilters();
-  const api = useApi<{ items: CustomerRow[] }>(withQuery("/api/customers", query));
+  const api = useApi<{ items: CustomerRow[]; live?: { label: string; items: { id: string; name: string; summary: string; coverage: string; evidence: { source_reference: string } }[] } }>(withQuery("/api/customers", query));
   return (
     <div>
-      <PageHeader title="Customers" description="Accounts in the demo book. Open a name for the people, deals, and timeline." />
+      <PageHeader title="Customers" description="Helios demo accounts stay labelled as demo. Live HubSpot companies, when stored, are listed separately." />
       <FilterBar />
+      {api.data?.live ? (
+        <Card className="mb-4">
+          <h2 className="text-sm font-semibold">{api.data.live.label}</h2>
+          <p className="mt-1 text-xs text-muted">These rows are live HubSpot context, not the Helios demo fixture.</p>
+          {api.data.live.items.length === 0 ? (
+            <p className="mt-3 text-sm text-muted">No live HubSpot customers are stored.</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {api.data.live.items.map((item) => (
+                <li key={item.id} className="rounded-lg border border-line px-3 py-2">
+                  <div className="font-medium">{item.name}</div>
+                  <div className="text-xs text-muted">{item.summary} · coverage {item.coverage} · {item.evidence.source_reference}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      ) : null}
+      <h2 className="mb-2 text-sm font-semibold">Helios demo fixture</h2>
       <Card className="p-0">
         {api.loading && !api.data ? <Loading label="Loading customers…" /> : null}
         {api.error ? <div className="p-4"><ErrorNote message={api.error} onRetry={api.reload} /></div> : null}

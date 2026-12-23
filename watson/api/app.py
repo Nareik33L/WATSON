@@ -13,8 +13,9 @@ from watson.db.migrate import migrate
 from watson.db.session import make_engine, make_session_factory
 from watson.errors import AppError
 from watson.seed.demo import seed_demo
+from watson.services.disk_encryption import verify_data_volume
 from watson.services.sync_worker import ensure_foundation
-from watson.tenant import current_organisation_id
+from watson.tenant import LIVE_ORG_ID, current_organisation_id
 
 log = logging.getLogger("watson.db")
 
@@ -27,7 +28,10 @@ def create_app(settings: Settings) -> FastAPI:
     with session_factory() as session:
         created = seed_demo(session)
         ensure_foundation(session, current_organisation_id())
+        ensure_foundation(session, LIVE_ORG_ID)
         session.commit()
+    encryption = verify_data_volume(settings.database_path)
+    log.info("Disk encryption %s on %s", encryption["result"], encryption["volume"])
     if created:
         log.info("Fictional demo portfolio loaded (data_origin=demo)")
     else:

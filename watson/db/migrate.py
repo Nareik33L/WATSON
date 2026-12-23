@@ -39,8 +39,13 @@ def migrate(engine: Engine) -> None:
             Base.metadata.create_all(connection)
             _record(connection, "002_context_store")
             log.info("Migration 002_context_store applied")
+        if "003_recommendation_decisions" not in applied:
+            log.info("Applying migration 003_recommendation_decisions")
+            Base.metadata.create_all(connection)
+            _record(connection, "003_recommendation_decisions")
+            log.info("Migration 003_recommendation_decisions applied")
         else:
-            log.info("Migrations current at 002_context_store")
+            log.info("Migrations current at 003_recommendation_decisions")
 
 
 def _record(connection, version: str) -> None:

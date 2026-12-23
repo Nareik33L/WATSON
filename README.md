@@ -1,6 +1,6 @@
 # Sales Command Centre
 
-Local sales workspace. It runs on this machine, uses fictional demo data, and does not call Outlook, Gong, HubSpot, Excel, Calendly, or any external AI service. A local model is optional.
+Local sales workspace. It runs on this machine. Helios demo data stays labelled as demo. Phase 2 can read HubSpot when the disk is encrypted, the operating-system credential store holds the token, and the decision-history schema is applied. HubSpot is read-only. Excel, Outlook, Gong, Calendly, and external AI stay disconnected. A local model is optional.
 
 ## Requirements
 
@@ -70,7 +70,9 @@ The dashboard build is `npm run build` inside `frontend/`.
 
 ## What this phase does not do
 
-- No live integrations and no outbound email. HubSpot and Excel stay disconnected. A HubSpot token can be stored locally and is not used to contact HubSpot in this phase.
+- HubSpot is read-only. Create, update, and delete requests are not sent.
+- Live HubSpot customer data is stored only when full-disk encryption is confirmed on the volume that holds the data directory.
+- Live HubSpot credentials use the operating-system credential store only. There is no plaintext-file fallback.
+- Excel, matching, write-back, multi-user administration, and commercial licensing are not in this phase.
 - No external AI API. The local model client refuses any host other than this machine and never downloads a model.
-- No encryption. The SQLite file holds fictional data only.
 - No sign-in. Actions are recorded as Alex Harrington, the demo user.

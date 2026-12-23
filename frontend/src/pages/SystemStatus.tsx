@@ -25,6 +25,8 @@ interface Payload {
   disclaimer: string;
   credential_backend: string;
   hubspot_token_stored: boolean;
+  hubspot_connected: boolean;
+  encryption: { result: string; method: string; volume: string; checked_at: string; message: string };
   sources: SourceRow[];
   hubspot_activity_coverage: CoverageRow[];
 }
@@ -38,17 +40,24 @@ export function SystemStatus() {
     <div>
       <PageHeader title="System status" description={data.disclaimer} />
       <p className="mb-4 text-sm text-muted">
-        Credential store: {data.credential_backend}. HubSpot token stored: {data.hubspot_token_stored ? "yes" : "no"}. HubSpot is not contacted in this phase.
+        Credential store: {data.credential_backend}. HubSpot token stored: {data.hubspot_token_stored ? "yes" : "no"}. HubSpot connected: {data.hubspot_connected ? "yes" : "no"}.
       </p>
+      <Card className="mb-4">
+        <h2 className="text-sm font-semibold">Disk encryption</h2>
+        <p className="mt-2 text-sm">{data.encryption.message}</p>
+        <p className="mt-1 text-xs text-muted">
+          Result: {data.encryption.result}. Volume: {data.encryption.volume}. Method: {data.encryption.method}. Checked: {formatWhen(data.encryption.checked_at)}.
+        </p>
+      </Card>
       <div className="grid gap-3 md:grid-cols-2">
         {data.sources.map((source) => (
           <Card key={source.key}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">{source.name}</h2>
-              <Pill tone="warn">Disconnected</Pill>
+              <Pill tone={source.connected ? "good" : "warn"}>{source.connected ? "Connected" : "Disconnected"}</Pill>
             </div>
             <dl className="mt-3 space-y-1 text-xs text-muted">
-              <div>Connected: no</div>
+              <div>Connected: {source.connected ? "yes" : "no"}</div>
               <div>Last successful sync: {formatWhen(source.last_successful_sync)}</div>
               <div>Checkpoint: {source.checkpoint || "none"}</div>
               <div>Records processed: {source.records_processed}</div>

@@ -9,25 +9,38 @@ from watson.config import Settings
 from watson.dal.queries import get_setting
 from watson.db.models import Setting
 from watson.services.ai import prompts
-from watson.services.ai.limits import LIMITS
+from watson.services.ai.limits import limits_for
 from watson.services.ai.outputs import read_deal_assessment, read_portfolio_note
 from watson.services.ai.provider import LocalModelError, get_provider, model_is_installed
 from watson.services.audit import new_id
+from watson.services.recommendations import decision_history
+from watson.tenant import LIVE_ORG_ID
 
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
 
+def current_limits(settings: Settings, model: str = ""):
+    return limits_for(settings.ai_provider, model or settings.ollama_model)
+
+
 def status_for(session: Session, settings: Settings) -> dict:
     model = selected_model(session, settings)
+    limits = current_limits(settings, model)
     base = {
         "provider": (settings.ai_provider or "ollama").strip().lower() or "ollama",
         "model": model,
         "base_url": settings.ollama_url,
         "installed": [],
         "result": None,
+        "decision_history": decision_history(session, LIVE_ORG_ID),
+        "limits": {
+            "max_input_chars": limits.max_input_chars,
+            "max_output_tokens": limits.max_output_tokens,
+            "timeout_seconds": limits.timeout_seconds,
+        },
     }
     try:
-        provider = get_provider(settings, LIMITS)
+        provider = get_provider(settings, limits)
         installed = provider.list_models()
         base["provider"] = provider.name
         base["base_url"] = provider.base_url
@@ -81,7 +94,9 @@ def assess_deal(session: Session, settings: Settings, deal: dict) -> dict:
     if deal.get("stage") in {"Closed Won", "Closed Lost"}:
         current["message"] = "This opportunity is closed. The local model was not asked to score it."
         return current
-    return _run(settings, current, prompts.deal_assessment(deal), read_deal_assessment)
+    packed = dict(deal)
+    packed["decision_history"] = current.get("decision_history") or []
+    return _run(settings, current, prompts.deal_assessment(packed), read_deal_assessment)
 
 
 def portfolio_note(session: Session, settings: Settings, deals: list[dict]) -> dict:
@@ -131,15 +146,16 @@ def save_model(session: Session, organisation_id: str, settings: Settings, model
 
 
 def _run(settings: Settings, current: dict, prompt: str, reader) -> dict:
-    if len(prompt) > LIMITS.max_input_chars:
+    limits = current_limits(settings, current.get("model") or "")
+    if len(prompt) > limits.max_input_chars:
         current["state"] = "error"
         current["message"] = (
-            f"This request is {len(prompt)} characters. The limit is {LIMITS.max_input_chars}. "
+            f"This request is {len(prompt)} characters. The limit is {limits.max_input_chars}. "
             "It was not sent to the model."
         )
         return current
     try:
-        provider = get_provider(settings, LIMITS)
+        provider = get_provider(settings, limits)
         raw = provider.complete(current["model"], prompt)
         parsed = _json_object(raw)
         current["result"] = reader(parsed)
