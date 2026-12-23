@@ -12,6 +12,9 @@ interface LiveOpportunity {
   id: string;
   name: string;
   stage: string;
+  stage_label?: string;
+  owner_name?: string;
+  owner_status?: string;
   value: string;
   close_date: string;
   outstanding_action_status: string;
@@ -75,7 +78,7 @@ export function Deals() {
                 <li key={item.id} className="rounded-lg border border-line px-3 py-2">
                   <div className="font-medium">{item.name}</div>
                   <div className="text-xs text-muted">
-                    {item.stage} · {item.value} · close {item.close_date || "unknown"} · {item.outstanding_action_status} · coverage {item.coverage}
+                    {item.stage_label || item.stage || "unknown stage"} · {item.value} · close {item.close_date || "unknown"} · owner {item.owner_status === "unavailable" ? "unavailable" : item.owner_name || "unknown"} · {item.outstanding_action_status} · coverage {item.coverage}
                   </div>
                   <div className="text-xs text-muted">
                     Record update {item.last_record_update_at || "unknown"} · customer engagement {item.last_customer_engagement_at || "unknown"} · internal activity {item.last_internal_activity_at || "unknown"} · progression {item.last_progression_at || "unknown"} · {item.evidence.source_reference}

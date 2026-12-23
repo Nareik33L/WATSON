@@ -17,6 +17,10 @@ from watson.services.audit import new_id
 
 MONITORED_FIELDS = (
     "stage",
+    "stage_label",
+    "owner_id",
+    "owner_name",
+    "owner_status",
     "value",
     "currency",
     "close_date",
@@ -75,6 +79,10 @@ def upsert_opportunity_snapshot(
             source_system=current.source_system,
             source_opportunity_id=current.source_opportunity_id,
             stage=current.stage,
+            stage_label=current.stage_label,
+            owner_id=current.owner_id,
+            owner_name=current.owner_name,
+            owner_status=current.owner_status,
             value=current.value,
             close_date=current.close_date,
             last_customer_engagement_at=current.last_customer_engagement_at,

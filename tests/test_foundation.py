@@ -60,6 +60,8 @@ def test_system_status_starts_disconnected(tmp_path: Path):
                 "calls",
                 "meetings",
                 "tasks",
+                "owners",
+                "pipelines",
             }
             assert all(row["available"] is False and row["monitored"] is False for row in coverage)
             assert all(row["unavailable_reason"] == "disconnected" for row in coverage)

@@ -52,7 +52,7 @@ def system_status(session: Session, organisation_id: str, database_path: Path | 
             select(HubSpotActivityCoverage).where(HubSpotActivityCoverage.organisation_id == live_org)
         )
     }
-    for activity_type in HUBSPOT_ACTIVITY_TYPES:
+    for activity_type in (*HUBSPOT_ACTIVITY_TYPES, "owners", "pipelines"):
         row = rows.get(activity_type)
         coverage.append(
             {

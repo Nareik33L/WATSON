@@ -44,8 +44,26 @@ def migrate(engine: Engine) -> None:
             Base.metadata.create_all(connection)
             _record(connection, "003_recommendation_decisions")
             log.info("Migration 003_recommendation_decisions applied")
+        if "004_hubspot_stage_owner" not in applied:
+            log.info("Applying migration 004_hubspot_stage_owner")
+            _add_column(connection, "opportunity_snapshots", "stage_label", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshots", "owner_id", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshots", "owner_name", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshots", "owner_status", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshot_history", "stage_label", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshot_history", "owner_id", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshot_history", "owner_name", "TEXT DEFAULT ''")
+            _add_column(connection, "opportunity_snapshot_history", "owner_status", "TEXT DEFAULT ''")
+            _record(connection, "004_hubspot_stage_owner")
+            log.info("Migration 004_hubspot_stage_owner applied")
         else:
-            log.info("Migrations current at 003_recommendation_decisions")
+            log.info("Migrations current at 004_hubspot_stage_owner")
+
+
+def _add_column(connection, table: str, column: str, definition: str) -> None:
+    existing = {row[1] for row in connection.execute(text(f"PRAGMA table_info({table})"))}
+    if column not in existing:
+        connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
 
 
 def _record(connection, version: str) -> None:

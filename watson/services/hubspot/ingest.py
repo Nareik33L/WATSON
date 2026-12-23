@@ -47,7 +47,16 @@ OBJECT_PATHS = {
     "meetings": "/crm/v3/objects/meetings",
     "tasks": "/crm/v3/objects/tasks",
 }
-DEAL_PROPS = "dealname,dealstage,amount,deal_currency_code,closedate,pipeline,hs_lastmodifieddate,hs_next_step"
+DEAL_PROPS = "dealname,dealstage,amount,deal_currency_code,closedate,pipeline,hubspot_owner_id,hs_lastmodifieddate,hs_next_step"
+ASSOCIATION_TARGETS = {
+    "deals": ("companies", "contacts"),
+    "contacts": ("companies",),
+    "notes": ("companies", "deals"),
+    "emails": ("companies", "deals"),
+    "calls": ("companies", "deals"),
+    "meetings": ("companies", "deals"),
+    "tasks": ("companies", "deals"),
+}
 COMPANY_PROPS = "name,hs_lastmodifieddate"
 CONTACT_PROPS = "firstname,lastname,hs_lastmodifieddate"
 ACTIVITY_PROPS = (
@@ -299,6 +308,8 @@ def _mark_interrupted_runs(session: Session, organisation_id: str) -> None:
 
 def _extract(client: HubSpotClient, watermark: str) -> dict:
     coverage = {}
+    owners, owner_available = _read_owners(client, coverage)
+    pipelines, pipeline_available = _read_pipelines(client, coverage)
     companies = {}
     events = []
     latest = watermark
@@ -320,6 +331,9 @@ def _extract(client: HubSpotClient, watermark: str) -> dict:
                 continue
             raise
         for row in rows:
+            if not isinstance(row.get("properties"), dict):
+                row["properties"] = {}
+            _resolve_associations(client, kind, row)
             modified = _modified(row)
             if modified and (not latest or modified > latest):
                 latest = modified
@@ -333,21 +347,122 @@ def _extract(client: HubSpotClient, watermark: str) -> dict:
             elif kind == "contacts":
                 events.append(_contact_event(row))
             elif kind == "deals":
-                events.append(_deal_event(row, companies))
+                events.append(_deal_event(row, companies, pipelines, owners, owner_available, pipeline_available))
             else:
                 events.append(_activity_event(kind, row))
     return {"events": events, "coverage": coverage, "watermark": latest}
 
 
-def _deal_event(row: dict, companies: dict[str, str]) -> dict:
+def _read_owners(client: HubSpotClient, coverage: dict) -> tuple[dict[str, str], bool]:
+    try:
+        rows = client.read_owners()
+    except HubSpotError as exc:
+        if exc.status == 401:
+            raise
+        if exc.status == 403:
+            coverage["owners"] = {"available": False, "reason": "permissions or scopes"}
+            return {}, False
+        raise
+    names = {}
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        name = " ".join(part for part in [row.get("firstName"), row.get("lastName")] if part).strip()
+        names[str(row["id"])] = name or str(row.get("email") or row["id"])
+    coverage["owners"] = {"available": True, "reason": ""}
+    return names, True
+
+
+def _read_pipelines(client: HubSpotClient, coverage: dict) -> tuple[dict[str, str], bool]:
+    try:
+        rows = client.read_deal_pipelines()
+    except HubSpotError as exc:
+        if exc.status == 401:
+            raise
+        if exc.status == 403:
+            coverage["pipelines"] = {"available": False, "reason": "permissions or scopes"}
+            return {}, False
+        raise
+    labels = {}
+    for pipeline in rows:
+        if not isinstance(pipeline, dict):
+            continue
+        for stage in pipeline.get("stages") or []:
+            if isinstance(stage, dict) and stage.get("id") and stage.get("label"):
+                labels[str(stage["id"])] = str(stage["label"])
+    coverage["pipelines"] = {"available": True, "reason": ""}
+    return labels, True
+
+
+def _resolve_associations(client: HubSpotClient, kind: str, row: dict) -> None:
+    wanted = ASSOCIATION_TARGETS.get(kind, ())
+    if not wanted or not row.get("id"):
+        return
+    associations = row.get("associations")
+    if associations is None:
+        associations = {}
+        row["associations"] = associations
+    if not isinstance(associations, dict):
+        associations = {}
+        row["associations"] = associations
+    for target in wanted:
+        group = associations.get(target)
+        if _association_complete(group):
+            continue
+        try:
+            ids = client.collect_associations(kind, str(row["id"]), target)
+        except HubSpotError as exc:
+            if exc.status == 401:
+                raise
+            if exc.status in {403, 404}:
+                associations[target] = {"results": [], "incomplete": True, "reason": "permissions or scopes"}
+                continue
+            raise
+        associations[target] = {"results": [{"id": item} for item in ids]}
+
+
+def _association_complete(group) -> bool:
+    if not isinstance(group, dict):
+        return False
+    if group.get("paging") or group.get("incomplete"):
+        return False
+    results = group.get("results")
+    return isinstance(results, list)
+
+
+def _deal_event(
+    row: dict,
+    companies: dict[str, str],
+    pipelines: dict[str, str] | None = None,
+    owners: dict[str, str] | None = None,
+    owner_available: bool = False,
+    pipeline_available: bool = False,
+) -> dict:
     props = row.get("properties") or {}
     deal_id = str(row.get("id") or "")
     company_id = _first_association(row, "companies")
     stage = str(props.get("dealstage") or "")
+    stage_label = ""
+    if pipeline_available and stage:
+        stage_label = (pipelines or {}).get(stage, "")
+    owner_id = str(props.get("hubspot_owner_id") or "")
+    if not owner_available:
+        owner_status = "unavailable"
+        owner_name = ""
+    elif not owner_id:
+        owner_status = "unknown"
+        owner_name = ""
+    elif owner_id in (owners or {}):
+        owner_status = "available"
+        owner_name = (owners or {})[owner_id]
+    else:
+        owner_status = "unknown"
+        owner_name = ""
     value = str(props.get("amount") or "")
     close_date = str(props.get("closedate") or "")[:10]
     modified = _modified(row)
     next_step = str(props.get("hs_next_step") or "").strip()
+    stage_text = stage_label or stage or "an unknown stage"
     return {
         "dedup_key": f"hubspot:deal:{deal_id}:{modified or stage}:{value}:{close_date}",
         "source_event_id": deal_id,
@@ -356,7 +471,7 @@ def _deal_event(row: dict, companies: dict[str, str]) -> dict:
         "measure": "record_update",
         "customer_ref": company_id,
         "opportunity_ref": deal_id,
-        "summary": f"HubSpot deal {props.get('dealname') or deal_id} is at {stage or 'an unknown stage'}.",
+        "summary": f"HubSpot deal {props.get('dealname') or deal_id} is at {stage_text}.",
         "source_reference": f"hubspot:deal:{deal_id}",
         "modified_at": modified,
         "next_step": next_step,
@@ -364,6 +479,10 @@ def _deal_event(row: dict, companies: dict[str, str]) -> dict:
             "display_name": str(props.get("dealname") or deal_id),
             "customer_ref": company_id,
             "stage": stage,
+            "stage_label": stage_label,
+            "owner_id": owner_id,
+            "owner_name": owner_name,
+            "owner_status": owner_status,
             "value": value,
             "currency": str(props.get("deal_currency_code") or ""),
             "close_date": close_date,
@@ -614,7 +733,12 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
                 or current.value != str(fields.get("value") or "")
                 or current.close_date != str(fields.get("close_date") or "")
             )
-            record_changed = progressed or current.display_name != str(fields.get("display_name") or "") or current.customer_ref != str(fields.get("customer_ref") or "")
+            record_changed = (
+                progressed
+                or current.display_name != str(fields.get("display_name") or "")
+                or current.customer_ref != str(fields.get("customer_ref") or "")
+                or current.owner_id != str(fields.get("owner_id") or "")
+            )
             fields["last_progression_at"] = modified if progressed else current.last_progression_at
             fields["last_record_update_at"] = modified if record_changed else current.last_record_update_at
             fields["last_customer_engagement_at"] = current.last_customer_engagement_at
@@ -640,6 +764,10 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
                 "display_name": current.display_name,
                 "customer_ref": current.customer_ref,
                 "stage": current.stage,
+                "stage_label": current.stage_label,
+                "owner_id": current.owner_id,
+                "owner_name": current.owner_name,
+                "owner_status": current.owner_status,
                 "value": current.value,
                 "currency": current.currency,
                 "close_date": current.close_date,
@@ -754,6 +882,10 @@ def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
                 "display_name": snapshot.display_name,
                 "customer_ref": snapshot.customer_ref,
                 "stage": snapshot.stage,
+                "stage_label": snapshot.stage_label,
+                "owner_id": snapshot.owner_id,
+                "owner_name": snapshot.owner_name,
+                "owner_status": snapshot.owner_status,
                 "value": snapshot.value,
                 "currency": snapshot.currency,
                 "close_date": snapshot.close_date,
@@ -785,6 +917,10 @@ def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> N
                 "display_name": snapshot.display_name,
                 "customer_ref": snapshot.customer_ref,
                 "stage": snapshot.stage,
+                "stage_label": snapshot.stage_label,
+                "owner_id": snapshot.owner_id,
+                "owner_name": snapshot.owner_name,
+                "owner_status": snapshot.owner_status,
                 "value": snapshot.value,
                 "currency": snapshot.currency,
                 "close_date": snapshot.close_date,
@@ -807,7 +943,7 @@ def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> N
 
 def _update_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
     now = datetime.now(timezone.utc)
-    for activity_type in HUBSPOT_ACTIVITY_TYPES:
+    for activity_type in (*HUBSPOT_ACTIVITY_TYPES, "owners", "pipelines"):
         row = session.scalars(
             select(HubSpotActivityCoverage).where(
                 HubSpotActivityCoverage.organisation_id == organisation_id,
@@ -816,7 +952,16 @@ def _update_coverage(session: Session, organisation_id: str, coverage: dict) -> 
         ).first()
         info = coverage.get(activity_type) or {"available": False, "reason": "not read"}
         if row is None:
-            continue
+            row = HubSpotActivityCoverage(
+                id=new_id("cov"),
+                organisation_id=organisation_id,
+                activity_type=activity_type,
+                available=False,
+                monitored=False,
+                unavailable_reason="disconnected",
+                last_success_at=None,
+            )
+            session.add(row)
         row.available = bool(info.get("available"))
         row.monitored = bool(info.get("available"))
         row.unavailable_reason = "" if row.available else (info.get("reason") or "unavailable")
@@ -870,9 +1015,11 @@ def _company_name(row: dict) -> str:
 def _first_association(row: dict, kind: str) -> str:
     associations = row.get("associations") or {}
     group = associations.get(kind) or {}
-    results = group.get("results") if isinstance(group, dict) else None
+    if not isinstance(group, dict) or group.get("incomplete"):
+        return ""
+    results = group.get("results")
     if isinstance(results, list) and results:
         first = results[0]
         if isinstance(first, dict):
-            return str(first.get("id") or "")
+            return str(first.get("id") or first.get("toObjectId") or "")
     return ""

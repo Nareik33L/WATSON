@@ -97,10 +97,17 @@ class HubSpotClient:
                 params["after"] = after
             payload = self._get_page(path, params)
             found = payload.get("results")
-            if isinstance(found, list):
-                rows.extend(found)
-            nxt = payload.get("paging") or {}
-            after = str((nxt.get("next") or {}).get("after") or "")
+            if not isinstance(found, list):
+                raise HubSpotError(
+                    "HubSpot returned a partial page without a results list. Retrieval is incomplete. Nothing was written back."
+                )
+            for item in found:
+                if not isinstance(item, dict):
+                    raise HubSpotError(
+                        "HubSpot returned a partial page with a record this app could not read. Retrieval is incomplete. Nothing was written back."
+                    )
+            rows.extend(found)
+            after = _next_after(payload)
             if not after:
                 return rows
             if after in seen:
@@ -124,6 +131,52 @@ class HubSpotClient:
                         ) from None
                     raise
         raise last_error or HubSpotError("HubSpot retrieval failed. Nothing was written back.")
+
+    def collect_associations(self, from_kind: str, object_id: str, to_kind: str) -> list[str]:
+        path = f"/crm/v4/objects/{from_kind}/{object_id}/associations/{to_kind}"
+        rows = self.collect(path, {})
+        found: list[str] = []
+        for row in rows:
+            value = row.get("toObjectId") or row.get("id")
+            if not value:
+                raise HubSpotError(
+                    "HubSpot returned an association this app could not read. Retrieval is incomplete. Nothing was written back."
+                )
+            found.append(str(value))
+        return found
+
+    def read_owners(self) -> list[dict]:
+        return self.collect("/crm/v3/owners", {})
+
+    def read_deal_pipelines(self) -> list[dict]:
+        payload = self._get_page("/crm/v3/pipelines/deals", {})
+        found = payload.get("results")
+        if not isinstance(found, list):
+            raise HubSpotError(
+                "HubSpot returned pipelines this app could not read. Retrieval is incomplete. Nothing was written back."
+            )
+        return found
+
+
+def _next_after(payload: dict) -> str:
+    nxt = payload.get("paging")
+    if nxt in (None, {}):
+        return ""
+    if not isinstance(nxt, dict):
+        raise HubSpotError(
+            "HubSpot returned paging this app could not read. Retrieval is incomplete. Nothing was written back."
+        )
+    next_page = nxt.get("next")
+    if not next_page:
+        return ""
+    if not isinstance(next_page, dict):
+        raise HubSpotError(
+            "HubSpot returned paging this app could not read. Retrieval is incomplete. Nothing was written back."
+        )
+    after = next_page.get("after")
+    if after in (None, ""):
+        return ""
+    return str(after)
 
 
 def _retryable(exc: HubSpotError) -> bool:
@@ -154,8 +207,12 @@ def _http_message(code: int, body: str, token: str) -> str:
         detail = ""
     if token and token in detail:
         detail = detail.replace(token, "[token]")
-    if code in {401, 403}:
+    if code == 401:
         lead = "HubSpot refused the token. It is still stored on this machine. Nothing was written back."
+    elif code == 403:
+        lead = "HubSpot refused this read. The scope may be missing. Nothing was written back."
+    elif code == 429:
+        lead = "HubSpot rate-limited the read. Nothing was written back, and the previous local context was left as it was."
     else:
         lead = f"HubSpot returned HTTP {code}. Nothing was written back, and the previous local context was left as it was."
     if detail:
