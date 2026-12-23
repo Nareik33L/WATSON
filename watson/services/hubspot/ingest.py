@@ -125,11 +125,45 @@ def live_gate(session: Session, database_path: Path) -> dict:
     return gate
 
 
+def startup_catch_up(
+    session: Session,
+    database_path: Path,
+    organisation_id: str = LIVE_ORG_ID,
+) -> dict:
+    """Catch up from the last committed checkpoint when every live gate allows.
+
+    Failed gates, a missing token, or an unreachable stand-in must not stop
+    dashboard start. Checkpoint advance stays with the committed-batch processor.
+    """
+    ensure_foundation(session, organisation_id)
+    _mark_interrupted_runs(session, organisation_id)
+    gate = live_gate(session, database_path)
+    source = _source(session, organisation_id)
+    if not gate["allowed"]:
+        source.status = "disconnected"
+        source.last_error = " ".join(gate["reasons"]) or "Startup catch-up skipped."
+        session.commit()
+        return {
+            "ok": False,
+            "ran": False,
+            "skipped": True,
+            "connected": False,
+            "stored": False,
+            "message": source.last_error,
+            "gate": gate,
+        }
+    result = refresh_hubspot(session, database_path, organisation_id, trigger="startup")
+    result["ran"] = True
+    result["skipped"] = False
+    return result
+
+
 def refresh_hubspot(
     session: Session,
     database_path: Path,
     organisation_id: str = LIVE_ORG_ID,
     fail_after: int | None = None,
+    trigger: str = "manual",
 ) -> dict:
     ensure_foundation(session, organisation_id)
     protect_data_files(database_path)
@@ -151,7 +185,7 @@ def refresh_hubspot(
         id=new_id("run"),
         organisation_id=organisation_id,
         source_key="hubspot",
-        trigger="manual",
+        trigger=trigger or "manual",
         status="running",
         message="",
         started_at=now,
@@ -159,6 +193,7 @@ def refresh_hubspot(
     session.add(run)
     session.flush()
     session.commit()
+    run_id = run.id
     committed = 0
     methods: list[str] = []
     try:
@@ -212,7 +247,7 @@ def refresh_hubspot(
         source.last_error = ""
         source.last_success_at = datetime.now(timezone.utc)
         source.records_processed = source.records_processed + committed
-        run = session.get(SyncRun, run.id)
+        run = session.get(SyncRun, run_id)
         if run is not None:
             run.status = "success"
             run.message = f"Committed {committed} HubSpot context rows. Nothing was written back."
@@ -232,6 +267,11 @@ def refresh_hubspot(
         source = _source(session, organisation_id)
         source.status = "disconnected" if isinstance(exc, HubSpotError) else source.status
         source.last_error = getattr(exc, "message", str(exc))
+        run = session.get(SyncRun, run_id)
+        if run is not None:
+            run.status = "failed"
+            run.message = source.last_error
+            run.finished_at = datetime.now(timezone.utc)
         session.commit()
         return {
             "ok": False,
@@ -240,6 +280,21 @@ def refresh_hubspot(
             "message": source.last_error,
             "gate": gate,
         }
+
+
+def _mark_interrupted_runs(session: Session, organisation_id: str) -> None:
+    now = datetime.now(timezone.utc)
+    for run in session.scalars(
+        select(SyncRun).where(
+            SyncRun.organisation_id == organisation_id,
+            SyncRun.source_key == "hubspot",
+            SyncRun.status == "running",
+        )
+    ):
+        run.status = "interrupted"
+        run.message = "Refresh was interrupted before it finished. The checkpoint stayed at the last committed batch."
+        run.finished_at = now
+    session.flush()
 
 
 def _extract(client: HubSpotClient, watermark: str) -> dict:

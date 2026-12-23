@@ -230,10 +230,22 @@ def get_activity(
     request: Request,
     kind: str | None = None,
     source: str | None = None,
+    live_limit: int = 100,
+    live_offset: int = 0,
     db: Session = Depends(get_db),
 ) -> dict:
+    if live_limit < 1 or live_limit > 200:
+        raise AppError(422, "Live activity page size must be between 1 and 200.")
+    if live_offset < 0:
+        raise AppError(422, "Live activity offset cannot be negative.")
     payload = activity(db, current_organisation_id(), kind, source)
-    payload["live"] = live_activity(db, request.app.state.settings.database_path, LIVE_ORG_ID)
+    payload["live"] = live_activity(
+        db,
+        request.app.state.settings.database_path,
+        LIVE_ORG_ID,
+        limit=live_limit,
+        offset=live_offset,
+    )
     return payload
 
 

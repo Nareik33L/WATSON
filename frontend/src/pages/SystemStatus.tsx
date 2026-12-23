@@ -33,6 +33,8 @@ interface Payload {
   live_gate: { reasons: string[] };
   sources: SourceRow[];
   hubspot_activity_coverage: CoverageRow[];
+  hubspot_retrieval?: { status: string; complete: boolean; reason: string };
+  last_hubspot_run?: { trigger: string; status: string; message: string; started_at: string | null; finished_at: string | null } | null;
 }
 
 export function SystemStatus() {
@@ -87,6 +89,22 @@ export function SystemStatus() {
           </Card>
         ))}
       </div>
+      <Card className="mt-4">
+        <h2 className="text-sm font-semibold">HubSpot retrieval</h2>
+        <p className="mt-2 text-sm">
+          Status: {data.hubspot_retrieval?.status ?? "unknown"}. Complete: {data.hubspot_retrieval?.complete ? "yes" : "no"}.
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          {data.hubspot_retrieval?.reason ?? "Retrieval status is unavailable. Missing coverage is incomplete, not proof that no activity occurred."}
+        </p>
+        {data.last_hubspot_run ? (
+          <p className="mt-1 text-xs text-muted">
+            Last run: {data.last_hubspot_run.trigger} · {data.last_hubspot_run.status}. {data.last_hubspot_run.message}
+          </p>
+        ) : (
+          <p className="mt-1 text-xs text-muted">No HubSpot retrieval run is recorded yet.</p>
+        )}
+      </Card>
       <Card className="mt-4">
         <h2 className="text-sm font-semibold">HubSpot activity coverage</h2>
         <p className="mt-2 text-sm text-muted">

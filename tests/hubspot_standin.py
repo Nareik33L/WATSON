@@ -27,6 +27,8 @@ class StandInState:
         self.forbidden: set[str] = set()
         self.methods: list[str] = []
         self.refuse_token = False
+        self.page_failures: dict[tuple[str, int], int] = {}
+        self.page_requests: list[tuple[str, int]] = []
 
     def seed_small(self) -> None:
         self.objects["companies"] = [
@@ -117,6 +119,26 @@ class StandInState:
             )
         self.objects["deals"] = deals
 
+    def seed_many_notes(self, count: int, start_index: int = 1) -> None:
+        notes = list(self.objects.get("notes") or [])
+        for index in range(start_index, start_index + count):
+            minute = index % 60
+            hour = 8 + (index // 60)
+            stamp = f"2026-12-22T{hour:02d}:{minute:02d}:00.000Z"
+            notes.append(
+                _row(
+                    f"nt-{index}",
+                    {
+                        "hs_note_body": f"Internal note {index}",
+                        "hs_timestamp": stamp,
+                        "hs_lastmodifieddate": stamp,
+                    },
+                    companies=["co-1"],
+                    deals=["deal-1"],
+                )
+            )
+        self.objects["notes"] = notes
+
     def seed_many_deals(self, count: int) -> None:
         self.objects["deals"] = [
             _row(
@@ -159,6 +181,12 @@ def serve_standin(state: StandInState | None = None) -> tuple[ThreadingHTTPServe
             after = (query.get("after") or [""])[0]
             rows = current.objects.get(kind, [])
             start = int(after) if after.isdigit() else 0
+            current.page_requests.append((kind, start))
+            remaining = current.page_failures.get((kind, start), 0)
+            if remaining > 0:
+                current.page_failures[(kind, start)] = remaining - 1
+                self._send(500, {"message": "Temporary stand-in page failure."})
+                return
             page = rows[start : start + limit]
             nxt = start + limit
             payload = {"results": page}

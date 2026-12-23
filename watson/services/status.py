@@ -5,9 +5,10 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from watson.db.models import ContextSource, HubSpotActivityCoverage, SourceCheckpoint
+from watson.db.models import ContextSource, HubSpotActivityCoverage, SourceCheckpoint, SyncRun
 from watson.services.credentials import HUBSPOT_TOKEN, backend_name, has_secret, live_store_available
 from watson.services.hubspot.ingest import live_gate, storage_gate
+from watson.services.live_context import retrieval_status
 from watson.services.sync_worker import HUBSPOT_ACTIVITY_TYPES, ensure_foundation
 from watson.tenant import LIVE_ORG_ID
 
@@ -70,6 +71,12 @@ def system_status(session: Session, organisation_id: str, database_path: Path | 
     reasons = list(visibility["reasons"])
     if not gate["token_present"]:
         reasons.append("No HubSpot token is stored.")
+    latest = session.scalars(
+        select(SyncRun)
+        .where(SyncRun.organisation_id == live_org, SyncRun.source_key == "hubspot")
+        .order_by(SyncRun.started_at.desc(), SyncRun.id.desc())
+    ).first()
+    retrieval = retrieval_status(session, path, live_org)
     return {
         "demo_fixture": True,
         "live_integrations": "read_only" if connected else "disconnected",
@@ -93,6 +100,16 @@ def system_status(session: Session, organisation_id: str, database_path: Path | 
         },
         "sources": sources,
         "hubspot_activity_coverage": coverage,
+        "hubspot_retrieval": retrieval,
+        "last_hubspot_run": None
+        if latest is None
+        else {
+            "trigger": latest.trigger,
+            "status": latest.status,
+            "message": latest.message,
+            "started_at": latest.started_at.isoformat() if latest.started_at else None,
+            "finished_at": latest.finished_at.isoformat() if latest.finished_at else None,
+        },
         "disclaimer": (
             f"{encryption['message']} {visibility['file_protection']['message']} "
             f"{visibility['cloud_sync']['message']} HubSpot is read-only. Excel stays disconnected. "

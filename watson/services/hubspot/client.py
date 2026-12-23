@@ -20,6 +20,10 @@ _ALLOWED_PREFIXES = (
     "/crm/v3/pipelines/",
     "/crm/v4/objects/",
 )
+PAGE_LIMIT = 100
+MAX_PAGES = 10000
+PAGE_RETRIES = 2
+_RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
 class HubSpotError(Exception):
@@ -80,20 +84,54 @@ class HubSpotClient:
         rows: list = []
         after = ""
         seen: set[str] = set()
+        pages = 0
         while True:
+            pages += 1
+            if pages > MAX_PAGES:
+                raise HubSpotError(
+                    "HubSpot retrieval stopped at the page bound. Retrieval is incomplete. Nothing was written back."
+                )
             params = dict(query or {})
-            params["limit"] = "100"
+            params["limit"] = str(PAGE_LIMIT)
             if after:
                 params["after"] = after
-            payload = self.get_json(path, params)
+            payload = self._get_page(path, params)
             found = payload.get("results")
             if isinstance(found, list):
                 rows.extend(found)
             nxt = payload.get("paging") or {}
             after = str((nxt.get("next") or {}).get("after") or "")
-            if not after or after in seen:
+            if not after:
                 return rows
+            if after in seen:
+                raise HubSpotError(
+                    "HubSpot paging repeated a cursor. Retrieval is incomplete. Nothing was written back."
+                )
             seen.add(after)
+
+    def _get_page(self, path: str, query: dict) -> dict:
+        last_error: HubSpotError | None = None
+        for attempt in range(PAGE_RETRIES + 1):
+            try:
+                return self.get_json(path, query)
+            except HubSpotError as exc:
+                last_error = exc
+                if not _retryable(exc) or attempt >= PAGE_RETRIES:
+                    if attempt > 0:
+                        raise HubSpotError(
+                            f"{exc.message} Retrieval stayed incomplete after retry.",
+                            status=exc.status,
+                        ) from None
+                    raise
+        raise last_error or HubSpotError("HubSpot retrieval failed. Nothing was written back.")
+
+
+def _retryable(exc: HubSpotError) -> bool:
+    if exc.status in {401, 403, 404}:
+        return False
+    if exc.status is None:
+        return True
+    return exc.status in _RETRY_STATUSES
 
 
 def _assert_allowed(base_url: str) -> None:
