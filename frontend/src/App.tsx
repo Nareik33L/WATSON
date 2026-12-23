@@ -10,9 +10,11 @@ import { DealDetail } from "@/pages/DealDetail";
 import { Deals } from "@/pages/Deals";
 import { FilesPage } from "@/pages/Files";
 import { Forecast } from "@/pages/Forecast";
+import { Insights } from "@/pages/Insights";
 import { Integrations } from "@/pages/Integrations";
 import { Overview } from "@/pages/Overview";
 import { SettingsPage } from "@/pages/Settings";
+import { SystemStatus } from "@/pages/SystemStatus";
 
 export function App() {
   return (
@@ -30,7 +32,9 @@ export function App() {
           <Route path="forecast" element={<Forecast />} />
           <Route path="files" element={<FilesPage />} />
           <Route path="activity" element={<ActivityPage />} />
+          <Route path="insights" element={<Insights />} />
           <Route path="integrations" element={<Integrations />} />
+          <Route path="status" element={<SystemStatus />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<p className="text-sm text-muted">That page is not in the command centre.</p>} />
         </Route>

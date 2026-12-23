@@ -24,7 +24,7 @@ export function Deals() {
   return (
     <div>
       <PageHeader
-        title="Deals"
+        title="Opportunities"
         description="Open work first. Closed deals stay available when you need the history."
         actions={
           <div className="flex gap-2">

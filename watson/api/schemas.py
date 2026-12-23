@@ -36,3 +36,4 @@ class CommitmentPatch(BaseModel):
 class SettingsPatch(BaseModel):
     poll_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
     model: str | None = Field(default=None, max_length=128)
+    hubspot_token: str | None = Field(default=None, max_length=220)

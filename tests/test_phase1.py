@@ -11,17 +11,19 @@ from watson.config import ROOT, Settings, assert_loopback
 from watson.status import effective_status
 
 NAV_LABELS = [
-    "Overview",
-    "Daily Briefing",
-    "Deals",
+    "Today",
+    "Activity",
+    "Opportunities",
     "Customers",
+    "Insights",
+    "CRM updates",
+    "System status",
+    "Settings",
+    "Daily Briefing",
     "Commitments",
-    "Approvals",
     "Forecast",
     "Files & Reports",
-    "Activity",
     "Integrations",
-    "Settings",
 ]
 
 
@@ -53,6 +55,7 @@ def test_health_and_meta_are_demo(client: TestClient):
     meta = client.get("/api/meta").json()
     assert meta["data_origin"] == "demo"
     assert meta["user"]["name"] == "Alex Harrington"
+    assert "Helios demo fixture" in meta["disclaimer"]
     assert "No AI model" in meta["disclaimer"]
 
 
@@ -264,6 +267,8 @@ def test_services_do_not_call_out():
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
         if "urllib" in text:
             assert path == local_client, f"{path.relative_to(root)} mentions urllib"
+        if path.name not in {"ollama.py", "ollama_provider.py"}:
+            assert "OllamaClient" not in text, f"{path.relative_to(root)} embeds the Ollama client"
     client_source = local_client.read_text(encoding="utf-8")
     assert "/api/pull" not in client_source
     assert "openai" not in client_source

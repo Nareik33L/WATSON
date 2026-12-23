@@ -6,16 +6,9 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from watson.services.ai.limits import ProcessingLimits
+from watson.services.ai.provider import LocalModelError
 
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-class LocalModelError(Exception):
-    def __init__(self, state: str, message: str, installed: list[str] | None = None):
-        super().__init__(message)
-        self.state = state
-        self.message = message
-        self.installed = installed or []
 
 
 class _RefuseRedirect(HTTPRedirectHandler):
@@ -104,10 +97,3 @@ def assert_local(base_url: str) -> None:
         )
 
 
-def model_is_installed(selected: str, installed: list[str]) -> bool:
-    wanted = selected.strip().lower()
-    for name in installed:
-        candidate = name.lower()
-        if candidate == wanted or candidate.startswith(wanted + ":"):
-            return True
-    return False

@@ -6,7 +6,10 @@ port: 8741
 open_browser: true
 database_path: data/command.db
 log_level: INFO
-# Local model. Leave the name empty and pick one in Settings from the models
-# already installed on this machine. The app never downloads a model.
+# Local AI provider. Ollama is the initial implementation behind the provider
+# interface. Leave the model name empty and pick one in Settings from the models
+# already installed on this machine. The app never downloads a model and never
+# falls back to a cloud API.
+ai_provider: ollama
 ollama_url: http://127.0.0.1:11434
 ollama_model: ""
