@@ -83,6 +83,40 @@ class StandInState:
             )
         ]
 
+    def seed_increasing_deals(self, count: int) -> None:
+        """Seed one company and deals with strictly increasing modified times."""
+        self.objects["companies"] = [
+            _row("co-1", {"name": "Northwind Fabrication", "hs_lastmodifieddate": "2026-12-20T10:00:00.000Z"})
+        ]
+        self.objects["contacts"] = []
+        self.objects["notes"] = []
+        self.objects["emails"] = []
+        self.objects["calls"] = []
+        self.objects["meetings"] = []
+        self.objects["tasks"] = []
+        deals = []
+        for index in range(1, count + 1):
+            minute = 10 + index
+            hour = 11 + (minute // 60)
+            minute = minute % 60
+            stamp = f"2026-12-20T{hour:02d}:{minute:02d}:00.000Z"
+            deals.append(
+                _row(
+                    f"deal-{index}",
+                    {
+                        "dealname": f"Deal {index}",
+                        "dealstage": "qualified",
+                        "amount": "1000",
+                        "deal_currency_code": "GBP",
+                        "closedate": "2026-07-01",
+                        "hs_lastmodifieddate": stamp,
+                        "hs_next_step": "Call",
+                    },
+                    companies=["co-1"],
+                )
+            )
+        self.objects["deals"] = deals
+
     def seed_many_deals(self, count: int) -> None:
         self.objects["deals"] = [
             _row(

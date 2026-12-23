@@ -157,12 +157,11 @@ def refresh_hubspot(
     try:
         extracted = _extract(client, previous_watermark)
         methods = list(client.methods_used)
-        events = extracted["events"]
+        events = sorted(extracted["events"], key=_event_sort_key)
         batch_size = 50
-        for start in range(0, max(len(events), 1), batch_size):
+        committed_watermark = previous_watermark
+        for start in range(0, len(events), batch_size):
             chunk = events[start : start + batch_size]
-            if not chunk and start > 0:
-                break
             batch = SyncBatch(
                 id=new_id("bat"),
                 organisation_id=organisation_id,
@@ -176,26 +175,28 @@ def refresh_hubspot(
             session.add(batch)
             session.flush()
             applied = 0
+            batch_watermark = committed_watermark
             for event in chunk:
                 if fail_after is not None and committed + applied >= fail_after:
                     raise BatchError("Refresh stopped before the batch committed.")
                 _apply_live_event(session, organisation_id, event)
                 applied += 1
-            latest = extracted["watermark"] or previous_cursor
+                modified = str(event.get("modified_at") or "")
+                if modified and (not batch_watermark or modified > batch_watermark):
+                    batch_watermark = modified
             checkpoint = _checkpoint(session, organisation_id)
-            checkpoint.cursor = latest
-            checkpoint.watermark = latest
+            checkpoint.cursor = batch_watermark
+            checkpoint.watermark = batch_watermark
             checkpoint.last_batch_id = batch.id
             checkpoint.updated_at = datetime.now(timezone.utc)
             batch.status = "committed"
             batch.events_committed = applied
-            batch.checkpoint_after = latest
+            batch.checkpoint_after = batch_watermark
             batch.finished_at = checkpoint.updated_at
             session.commit()
             committed += applied
-            previous_cursor = latest
-            if not chunk:
-                break
+            committed_watermark = batch_watermark
+            previous_cursor = batch_watermark
         _update_coverage(session, organisation_id, extracted["coverage"])
         source = _source(session, organisation_id)
         source.status = "connected"
@@ -293,6 +294,7 @@ def _deal_event(row: dict, companies: dict[str, str]) -> dict:
         "opportunity_ref": deal_id,
         "summary": f"HubSpot deal {props.get('dealname') or deal_id} is at {stage or 'an unknown stage'}.",
         "source_reference": f"hubspot:deal:{deal_id}",
+        "modified_at": modified,
         "snapshot": {
             "display_name": str(props.get("dealname") or deal_id),
             "customer_ref": company_id,
@@ -330,6 +332,7 @@ def _company_event(row: dict) -> dict:
         "opportunity_ref": "",
         "summary": f"HubSpot company {name}.",
         "source_reference": f"hubspot:company:{company_id}",
+        "modified_at": modified,
         "customer": {"source_customer_id": company_id, "display_name": name, "relationship_summary": f"HubSpot company {name}."},
         "source_ref": {
             "object_type": "company",
@@ -356,6 +359,7 @@ def _contact_event(row: dict) -> dict:
         "opportunity_ref": "",
         "summary": f"HubSpot contact {name}.",
         "source_reference": f"hubspot:contact:{contact_id}",
+        "modified_at": modified,
         "source_ref": {
             "object_type": "contact",
             "external_id": contact_id,
@@ -397,6 +401,7 @@ def _activity_event(kind: str, row: dict) -> dict:
         "opportunity_ref": opportunity_ref,
         "summary": summary,
         "source_reference": f"hubspot:{kind}:{event_id}",
+        "modified_at": modified,
         "source_ref": {
             "object_type": kind,
             "external_id": event_id,
@@ -610,6 +615,15 @@ def _checkpoint(session: Session, organisation_id: str) -> SourceCheckpoint:
     if row is None:
         raise BatchError("HubSpot checkpoint is missing.")
     return row
+
+
+def _event_sort_key(event: dict) -> tuple[str, str, str]:
+    ref = event.get("source_ref") if isinstance(event.get("source_ref"), dict) else {}
+    return (
+        str(event.get("modified_at") or ""),
+        str(ref.get("object_type") or event.get("event_type") or ""),
+        str(event.get("source_event_id") or ""),
+    )
 
 
 def _modified(row: dict) -> str:
