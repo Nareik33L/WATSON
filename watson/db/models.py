@@ -614,6 +614,45 @@ class RecommendationDecision(Base):
     local_only: Mapped[bool] = mapped_column(default=True)
 
 
+class SyntheticExcelExtract(Base):
+    """Mapped synthetic Excel row. The raw workbook is not dashboard data."""
+
+    __tablename__ = "synthetic_excel_extracts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32), default="synthetic_excel")
+    excel_opportunity_id: Mapped[str] = mapped_column(String(120))
+    hubspot_deal_id: Mapped[str] = mapped_column(String(120), default="")
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    opportunity_name: Mapped[str] = mapped_column(String(240), default="")
+    deal_value: Mapped[str] = mapped_column(String(40), default="")
+    currency: Mapped[str] = mapped_column(String(16), default="")
+    owner: Mapped[str] = mapped_column(String(200), default="")
+    stage: Mapped[str] = mapped_column(String(64), default="")
+    probability: Mapped[str] = mapped_column(String(32), default="")
+    close_date: Mapped[str] = mapped_column(String(32), default="")
+    forecast_category: Mapped[str] = mapped_column(String(64), default="")
+    last_contact_date: Mapped[str] = mapped_column(String(32), default="")
+    next_step: Mapped[str] = mapped_column(Text, default="")
+    follow_up_date: Mapped[str] = mapped_column(String(32), default="")
+    commercial_notes: Mapped[str] = mapped_column(Text, default="")
+    source_row_ref: Mapped[str] = mapped_column(String(64), default="")
+    validation_status: Mapped[str] = mapped_column(String(32), default="")
+    validation_warnings: Mapped[str] = mapped_column(Text, default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "excel_opportunity_id",
+            name="uq_synthetic_excel_extract",
+        ),
+    )
+
+
 class SyntheticTimeline(Base):
     """Synthetic-only demonstration clock. It is not the machine clock."""
 

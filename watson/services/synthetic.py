@@ -1,8 +1,9 @@
 """Synthetic organisation registration, timeline storage, and reset.
 
 Startup still registers the empty synthetic environment. S2 loads the
-fictional HubSpot pack through a separate adapter. Excel, matching,
-dashboard demonstration, monitoring, and recommendations stay later.
+fictional HubSpot pack through a separate adapter. S3 loads the fictional
+Excel workbook through a separate adapter. Matching, dashboard
+demonstration, monitoring, and recommendations stay later.
 The synthetic timeline stores a date on org_synthetic and never changes
 the real system clock.
 """
@@ -32,6 +33,7 @@ from watson.db.models import (
     SourceRef,
     SyncBatch,
     SyncRun,
+    SyntheticExcelExtract,
     SyntheticTimeline,
 )
 from watson.services.audit import new_id
@@ -58,6 +60,7 @@ SYNTHETIC_WIPE_ORDER = (
     Recommendation,
     MonitorFinding,
     OpportunityLink,
+    SyntheticExcelExtract,
     ActivityContext,
     OpportunitySnapshotHistory,
     OpportunitySnapshot,
