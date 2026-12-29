@@ -6,8 +6,10 @@ commitment, approval, and source reference, plus the thin service tables
 (integration, sync, audit, file, intelligence).
 
 Every business row carries organisation_id so a later tenant split does not
-require a new shape. data_origin is 'demo' for the Helios fixture. Context-store
-tables sit beside that fixture and are not filled with demo CRM copies.
+require a new shape. data_origin is 'demo' for the Helios fixture, 'live' for
+gated HubSpot context, and 'synthetic' for the fictional synthetic organisation.
+Context-store tables sit beside that fixture and are not filled with demo CRM
+copies.
 """
 
 from datetime import date, datetime
@@ -610,3 +612,20 @@ class RecommendationDecision(Base):
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reconsider_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     local_only: Mapped[bool] = mapped_column(default=True)
+
+
+class SyntheticTimeline(Base):
+    """Synthetic-only demonstration clock. It is not the machine clock."""
+
+    __tablename__ = "synthetic_timeline"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    data_origin: Mapped[str] = mapped_column(String(16), default="synthetic")
+    start_date: Mapped[date] = mapped_column(Date)
+    current_date: Mapped[date] = mapped_column(Date)
+    last_advance_amount: Mapped[int] = mapped_column(Integer, default=0)
+    last_advance_unit: Mapped[str] = mapped_column(String(16), default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    released_event_ids: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -29,6 +29,7 @@ from watson.db.models import (
 )
 from watson.services.audit import new_id
 from watson.services.cloud_sync import check_data_directory
+from watson.services.isolation import assert_live_write
 from watson.services.credentials import HUBSPOT_TOKEN, backend_name, get_secret, live_store_available
 from watson.services.disk_encryption import CONFIRMED_ENCRYPTED, verify_data_volume
 from watson.services.file_protection import inspect_data_files, protect_data_files
@@ -144,6 +145,7 @@ def startup_catch_up(
     Failed gates, a missing token, or an unreachable stand-in must not stop
     dashboard start. Checkpoint advance stays with the committed-batch processor.
     """
+    assert_live_write(organisation_id)
     ensure_foundation(session, organisation_id)
     _mark_interrupted_runs(session, organisation_id)
     gate = live_gate(session, database_path)
@@ -174,6 +176,7 @@ def refresh_hubspot(
     fail_after: int | None = None,
     trigger: str = "manual",
 ) -> dict:
+    assert_live_write(organisation_id)
     ensure_foundation(session, organisation_id)
     protect_data_files(database_path)
     gate = live_gate(session, database_path)
@@ -673,6 +676,7 @@ def _outstanding_action(next_step: str, coverage: dict) -> str:
 
 
 def _apply_live_event(session: Session, organisation_id: str, event: dict, coverage: dict | None = None) -> None:
+    assert_live_write(organisation_id)
     coverage = coverage or {}
     dedup_key = str(event.get("dedup_key") or "")
     if not dedup_key:
@@ -794,6 +798,7 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
 
 
 def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
+    assert_live_write(organisation_id)
     existing = session.scalars(
         select(SourceRef).where(
             SourceRef.organisation_id == organisation_id,
@@ -824,6 +829,7 @@ def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
 
 
 def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> None:
+    assert_live_write(organisation_id)
     existing = session.scalars(
         select(CustomerContext).where(
             CustomerContext.organisation_id == organisation_id,

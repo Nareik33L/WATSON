@@ -56,8 +56,13 @@ def migrate(engine: Engine) -> None:
             _add_column(connection, "opportunity_snapshot_history", "owner_status", "TEXT DEFAULT ''")
             _record(connection, "004_hubspot_stage_owner")
             log.info("Migration 004_hubspot_stage_owner applied")
+        if "005_synthetic_isolation" not in applied:
+            log.info("Applying migration 005_synthetic_isolation")
+            Base.metadata.create_all(connection)
+            _record(connection, "005_synthetic_isolation")
+            log.info("Migration 005_synthetic_isolation applied")
         else:
-            log.info("Migrations current at 004_hubspot_stage_owner")
+            log.info("Migrations current at 005_synthetic_isolation")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

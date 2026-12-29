@@ -21,6 +21,7 @@ from watson.db.models import (
     SyncRun,
 )
 from watson.services.audit import new_id
+from watson.services.isolation import assert_context_write, assert_live_foundation
 from watson.services.snapshots import upsert_opportunity_snapshot
 
 LIVE_SOURCES = (
@@ -46,6 +47,7 @@ class BatchError(Exception):
 
 
 def ensure_foundation(session: Session, organisation_id: str) -> None:
+    assert_live_foundation(organisation_id)
     for key, name in LIVE_SOURCES:
         source = session.scalars(
             select(ContextSource).where(
@@ -119,6 +121,7 @@ def commit_batch(
     If fail_after is set, processing stops before commit. The checkpoint stays
     at the last successfully committed batch.
     """
+    assert_context_write(organisation_id, source_key)
     ensure_foundation(session, organisation_id)
     now = datetime.now(timezone.utc)
     run = SyncRun(
@@ -171,6 +174,7 @@ def commit_batch(
 
 
 def _apply_event(session: Session, organisation_id: str, source_key: str, event: dict) -> None:
+    assert_context_write(organisation_id, source_key)
     dedup_key = str(event.get("dedup_key") or "")
     if not dedup_key:
         raise BatchError("Each simulated event needs a dedup key.")
