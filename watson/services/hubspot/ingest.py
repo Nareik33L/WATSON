@@ -29,14 +29,14 @@ from watson.db.models import (
 )
 from watson.services.audit import new_id
 from watson.services.cloud_sync import check_data_directory
-from watson.services.isolation import assert_live_write
+from watson.services.isolation import IsolationError, assert_live_write, assert_synthetic_write
 from watson.services.credentials import HUBSPOT_TOKEN, backend_name, get_secret, live_store_available
 from watson.services.disk_encryption import CONFIRMED_ENCRYPTED, verify_data_volume
 from watson.services.file_protection import inspect_data_files, protect_data_files
 from watson.services.hubspot.client import HubSpotClient, HubSpotError
 from watson.services.snapshots import upsert_opportunity_snapshot
 from watson.services.sync_worker import HUBSPOT_ACTIVITY_TYPES, BatchError, ensure_foundation
-from watson.tenant import LIVE_ORG_ID
+from watson.tenant import LIVE_HUBSPOT_SOURCE, LIVE_ORG_ID, SYNTHETIC_HUBSPOT_SOURCE
 
 OBJECT_PATHS = {
     "companies": "/crm/v3/objects/companies",
@@ -233,7 +233,13 @@ def refresh_hubspot(
             for event in chunk:
                 if fail_after is not None and committed + applied >= fail_after:
                     raise BatchError("Refresh stopped before the batch committed.")
-                _apply_live_event(session, organisation_id, event, extracted["coverage"])
+                apply_context_event(
+                    session,
+                    organisation_id,
+                    event,
+                    extracted["coverage"],
+                    source_system=LIVE_HUBSPOT_SOURCE,
+                )
                 applied += 1
                 modified = str(event.get("modified_at") or "")
                 if modified and (not batch_watermark or modified > batch_watermark):
@@ -251,9 +257,9 @@ def refresh_hubspot(
             committed += applied
             committed_watermark = batch_watermark
             previous_cursor = batch_watermark
-        _recompute_activity_clocks(session, organisation_id)
-        _apply_coverage(session, organisation_id, extracted["coverage"])
-        _update_coverage(session, organisation_id, extracted["coverage"])
+        recompute_activity_clocks(session, organisation_id, LIVE_HUBSPOT_SOURCE)
+        apply_coverage(session, organisation_id, extracted["coverage"], LIVE_HUBSPOT_SOURCE)
+        update_coverage(session, organisation_id, extracted["coverage"])
         source = _source(session, organisation_id)
         source.status = "connected"
         source.last_error = ""
@@ -675,8 +681,14 @@ def _outstanding_action(next_step: str, coverage: dict) -> str:
     return "next-action coverage incomplete"
 
 
-def _apply_live_event(session: Session, organisation_id: str, event: dict, coverage: dict | None = None) -> None:
-    assert_live_write(organisation_id)
+def apply_context_event(
+    session: Session,
+    organisation_id: str,
+    event: dict,
+    coverage: dict | None = None,
+    source_system: str = LIVE_HUBSPOT_SOURCE,
+) -> None:
+    _assert_processor_write(organisation_id, source_system)
     coverage = coverage or {}
     dedup_key = str(event.get("dedup_key") or "")
     if not dedup_key:
@@ -692,7 +704,7 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
             ActivityContext(
                 id=new_id("act"),
                 organisation_id=organisation_id,
-                source_system="hubspot",
+                source_system=source_system,
                 source_event_id=str(event.get("source_event_id") or dedup_key),
                 occurred_at=str(event.get("occurred_at") or ""),
                 event_type=str(event.get("event_type") or "hubspot"),
@@ -708,17 +720,17 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
         session.flush()
     ref = event.get("source_ref")
     if isinstance(ref, dict):
-        _upsert_ref(session, organisation_id, ref)
+        _upsert_ref(session, organisation_id, ref, source_system)
     customer = event.get("customer")
     if isinstance(customer, dict):
-        _upsert_customer(session, organisation_id, customer)
+        _upsert_customer(session, organisation_id, customer, source_system)
     snapshot = event.get("snapshot")
     opportunity_ref = str(event.get("opportunity_ref") or "")
     if isinstance(snapshot, dict) and opportunity_ref:
         current = session.scalars(
             select(OpportunitySnapshot).where(
                 OpportunitySnapshot.organisation_id == organisation_id,
-                OpportunitySnapshot.source_system == "hubspot",
+                OpportunitySnapshot.source_system == source_system,
                 OpportunitySnapshot.source_opportunity_id == opportunity_ref,
             )
         ).first()
@@ -750,7 +762,7 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
         upsert_opportunity_snapshot(
             session,
             organisation_id=organisation_id,
-            source_system="hubspot",
+            source_system=source_system,
             source_opportunity_id=opportunity_ref,
             fields=fields,
             trigger_event_id=dedup_key,
@@ -759,7 +771,7 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
         current = session.scalars(
             select(OpportunitySnapshot).where(
                 OpportunitySnapshot.organisation_id == organisation_id,
-                OpportunitySnapshot.source_system == "hubspot",
+                OpportunitySnapshot.source_system == source_system,
                 OpportunitySnapshot.source_opportunity_id == opportunity_ref,
             )
         ).first()
@@ -790,19 +802,23 @@ def _apply_live_event(session: Session, organisation_id: str, event: dict, cover
             upsert_opportunity_snapshot(
                 session,
                 organisation_id=organisation_id,
-                source_system="hubspot",
+                source_system=source_system,
                 source_opportunity_id=opportunity_ref,
                 fields=fields,
                 trigger_event_id=dedup_key,
             )
 
 
-def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
-    assert_live_write(organisation_id)
+def _apply_live_event(session: Session, organisation_id: str, event: dict, coverage: dict | None = None) -> None:
+    apply_context_event(session, organisation_id, event, coverage, source_system=LIVE_HUBSPOT_SOURCE)
+
+
+def _upsert_ref(session: Session, organisation_id: str, ref: dict, source_system: str = LIVE_HUBSPOT_SOURCE) -> None:
+    _assert_processor_write(organisation_id, source_system)
     existing = session.scalars(
         select(SourceRef).where(
             SourceRef.organisation_id == organisation_id,
-            SourceRef.source_system == "hubspot",
+            SourceRef.source_system == source_system,
             SourceRef.object_type == ref["object_type"],
             SourceRef.external_id == ref["external_id"],
         )
@@ -813,7 +829,7 @@ def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
             SourceRef(
                 id=new_id("ref"),
                 organisation_id=organisation_id,
-                source_system="hubspot",
+                source_system=source_system,
                 object_type=ref["object_type"],
                 external_id=ref["external_id"],
                 label=ref.get("label") or "",
@@ -828,12 +844,17 @@ def _upsert_ref(session: Session, organisation_id: str, ref: dict) -> None:
     session.flush()
 
 
-def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> None:
-    assert_live_write(organisation_id)
+def _upsert_customer(
+    session: Session,
+    organisation_id: str,
+    customer: dict,
+    source_system: str = LIVE_HUBSPOT_SOURCE,
+) -> None:
+    _assert_processor_write(organisation_id, source_system)
     existing = session.scalars(
         select(CustomerContext).where(
             CustomerContext.organisation_id == organisation_id,
-            CustomerContext.source_system == "hubspot",
+            CustomerContext.source_system == source_system,
             CustomerContext.source_customer_id == customer["source_customer_id"],
         )
     ).first()
@@ -843,7 +864,7 @@ def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> 
             CustomerContext(
                 id=new_id("cus"),
                 organisation_id=organisation_id,
-                source_system="hubspot",
+                source_system=source_system,
                 source_customer_id=customer["source_customer_id"],
                 display_name=customer.get("display_name") or "",
                 relationship_summary=customer.get("relationship_summary") or "",
@@ -859,12 +880,27 @@ def _upsert_customer(session: Session, organisation_id: str, customer: dict) -> 
     session.flush()
 
 
-def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
+def recompute_activity_clocks(
+    session: Session,
+    organisation_id: str,
+    source_system: str = LIVE_HUBSPOT_SOURCE,
+) -> None:
+    _assert_processor_write(organisation_id, source_system)
     snapshots = list(
-        session.scalars(select(OpportunitySnapshot).where(OpportunitySnapshot.organisation_id == organisation_id))
+        session.scalars(
+            select(OpportunitySnapshot).where(
+                OpportunitySnapshot.organisation_id == organisation_id,
+                OpportunitySnapshot.source_system == source_system,
+            )
+        )
     )
     activities = list(
-        session.scalars(select(ActivityContext).where(ActivityContext.organisation_id == organisation_id))
+        session.scalars(
+            select(ActivityContext).where(
+                ActivityContext.organisation_id == organisation_id,
+                ActivityContext.source_system == source_system,
+            )
+        )
     )
     for snapshot in snapshots:
         engagement = ""
@@ -882,7 +918,7 @@ def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
         upsert_opportunity_snapshot(
             session,
             organisation_id=organisation_id,
-            source_system="hubspot",
+            source_system=source_system,
             source_opportunity_id=snapshot.source_opportunity_id,
             fields={
                 "display_name": snapshot.display_name,
@@ -907,17 +943,26 @@ def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
         )
 
 
-def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
+def apply_coverage(
+    session: Session,
+    organisation_id: str,
+    coverage: dict,
+    source_system: str = LIVE_HUBSPOT_SOURCE,
+) -> None:
+    _assert_processor_write(organisation_id, source_system)
     status = "complete" if _coverage_complete(coverage) else "incomplete"
     for snapshot in session.scalars(
-        select(OpportunitySnapshot).where(OpportunitySnapshot.organisation_id == organisation_id)
+        select(OpportunitySnapshot).where(
+            OpportunitySnapshot.organisation_id == organisation_id,
+            OpportunitySnapshot.source_system == source_system,
+        )
     ):
         if snapshot.coverage == status:
             continue
         upsert_opportunity_snapshot(
             session,
             organisation_id=organisation_id,
-            source_system="hubspot",
+            source_system=source_system,
             source_opportunity_id=snapshot.source_opportunity_id,
             fields={
                 "display_name": snapshot.display_name,
@@ -941,10 +986,17 @@ def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> N
             trigger_event_id="coverage",
         )
     for customer in session.scalars(
-        select(CustomerContext).where(CustomerContext.organisation_id == organisation_id)
+        select(CustomerContext).where(
+            CustomerContext.organisation_id == organisation_id,
+            CustomerContext.source_system == source_system,
+        )
     ):
         customer.coverage = status
     session.flush()
+
+
+def update_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
+    _update_coverage(session, organisation_id, coverage)
 
 
 def _update_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
@@ -973,6 +1025,24 @@ def _update_coverage(session: Session, organisation_id: str, coverage: dict) -> 
         row.unavailable_reason = "" if row.available else (info.get("reason") or "unavailable")
         row.last_success_at = now if row.available else row.last_success_at
     session.flush()
+
+
+def _assert_processor_write(organisation_id: str, source_system: str) -> None:
+    if source_system == LIVE_HUBSPOT_SOURCE:
+        assert_live_write(organisation_id, source_system)
+        return
+    if source_system == SYNTHETIC_HUBSPOT_SOURCE:
+        assert_synthetic_write(organisation_id, source_system)
+        return
+    raise IsolationError(f"Source {source_system} cannot use the HubSpot-shaped processor.")
+
+
+def _recompute_activity_clocks(session: Session, organisation_id: str) -> None:
+    recompute_activity_clocks(session, organisation_id, LIVE_HUBSPOT_SOURCE)
+
+
+def _apply_coverage(session: Session, organisation_id: str, coverage: dict) -> None:
+    apply_coverage(session, organisation_id, coverage, LIVE_HUBSPOT_SOURCE)
 
 
 def _source(session: Session, organisation_id: str) -> ContextSource:

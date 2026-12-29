@@ -1,9 +1,10 @@
 """Synthetic organisation registration, timeline storage, and reset.
 
-S1 registers the empty synthetic environment only. It does not load a
-portfolio, workbook, dashboard demonstration, matching, monitoring, or
-recommendations. The synthetic timeline stores a date on org_synthetic and
-never changes the real system clock.
+Startup still registers the empty synthetic environment. S2 loads the
+fictional HubSpot pack through a separate adapter. Excel, matching,
+dashboard demonstration, monitoring, and recommendations stay later.
+The synthetic timeline stores a date on org_synthetic and never changes
+the real system clock.
 """
 
 from __future__ import annotations
