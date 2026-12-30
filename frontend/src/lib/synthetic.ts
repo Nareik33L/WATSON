@@ -65,6 +65,7 @@ export interface SyntheticDiscrepancy {
   id: string;
   hubspot_ref: string;
   excel_ref: string;
+  opportunity_name?: string;
   field_name: string;
   hubspot_value: string;
   excel_value: string;
@@ -106,6 +107,34 @@ export interface SyntheticChange {
   evidence: string;
   kind?: string;
   engagement_note?: string;
+}
+
+export interface SyntheticTodayAction {
+  id: string;
+  group: string;
+  group_label: string;
+  priority: number;
+  what_to_do: string;
+  customer_name: string;
+  opportunity_name: string;
+  opportunity_ref: string;
+  opportunity_id: string;
+  why_now: string;
+  evidence: string;
+  evidence_ids: string;
+  next_step: string;
+  finding_ids: string[];
+  finding_kinds: string[];
+  due_date: string;
+  close_date: string;
+  control_note: string;
+  data_origin: string;
+}
+
+export interface SyntheticTodayGroup {
+  id: string;
+  label: string;
+  items: SyntheticTodayAction[];
 }
 
 export interface SyntheticFinding {

@@ -76,7 +76,7 @@ def test_startup_does_not_create_monitoring_findings(tmp_path: Path):
     today = client.get("/api/synthetic/today").json()
     assert monitoring["loaded"] is False
     assert monitoring["findings"] == []
-    assert today["findings"] == []
+    assert today["actions"] == []
     helios = client.get("/api/overview").json()
     assert "Westmere" not in str(helios)
     client.close()
@@ -184,9 +184,9 @@ def test_timeline_changes_update_resolve_and_preserve_history(tmp_path: Path):
     assert harbour_missing["id"] in history_ids
     today = client.get("/api/synthetic/today").json()
     insights = client.get("/api/synthetic/insights").json()
-    assert today["findings"]
+    assert today["actions"]
     assert insights["findings"]
-    assert any(row["category"] in {"risk", "warning", "overdue", "info"} for row in today["findings"])
+    assert all(item["what_to_do"] and item["why_now"] and item["evidence"] and item["next_step"] for item in today["actions"])
     helios = client.get("/api/overview").json()
     assert all(marker not in str(today) for marker in HELIOS_MARKERS)
     assert "Westmere" not in str(helios)

@@ -52,8 +52,8 @@ def test_startup_leaves_synthetic_dashboard_unloaded(tmp_path: Path):
     assert meta["loaded"] is False
     assert today["items"] if "items" in today else True
     assert today["loaded"] is False
-    assert today["attention"] == []
-    assert today["totals"]["open_count"] == 0
+    assert today["actions"] == []
+    assert today["groups"] == []
     opportunities = client.get("/api/synthetic/opportunities").json()
     assert opportunities["items"] == []
     helios = client.get("/api/overview").json()
@@ -82,13 +82,12 @@ def test_synthetic_dashboard_pages_are_scoped_and_labelled(tmp_path: Path):
         text = _payload_text(payload)
         for marker in HELIOS_MARKERS:
             assert marker not in text
-    assert today["totals"]["open_count"] > 0
-    assert today["recommendations"]
-    assert all(item.get("opportunity_name") for item in today["recommendations"])
-    closed_change = next((item for item in today["changes"] if item["opportunity_ref"] == "syn_dl_pinfold_energy"), None)
-    if closed_change is not None:
-        assert closed_change["opportunity_name"]
-        assert closed_change["opportunity_name"] != "syn_dl_pinfold_energy"
+    assert today["actions"]
+    assert today["groups"]
+    assert all(item.get("what_to_do") and item.get("opportunity_name") and item.get("why_now") and item.get("evidence") and item.get("next_step") for item in today["actions"])
+    assert "totals" not in today
+    assert "recommendations" not in today
+    assert "changes" not in today
     assert any(item["measure"] == "customer_engagement" for item in activity["items"])
     assert any(item["measure"] == "internal_activity" for item in activity["items"])
     names = {row["name"] for row in opportunities["items"]}
@@ -159,7 +158,7 @@ def test_timeline_refresh_updates_dashboard_and_reset_restores_start(tmp_path: P
     assert after["workbook_version"] == "v2"
     assert status["workbook_version"] == "v2"
     assert any(item["source_event_id"] == "syn_em_harbour_pricing" for item in after_activity["items"])
-    assert after["attention"]
+    assert after["actions"]
     torvik = client.get("/api/synthetic/opportunities/syn_dl_torvik_camera").json()
     assert torvik["excel"]["value"] == "79000"
     assert torvik["hubspot"]["value"] == "67000"

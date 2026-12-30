@@ -35,6 +35,7 @@ from watson.services.synthetic_monitor import (
     list_synthetic_findings,
     run_synthetic_monitoring,
 )
+from watson.services.synthetic_today_actions import assemble_today_actions
 from watson.services.synthetic_timeline import _demonstration_loaded
 from watson.tenant import (
     SYNTHETIC_DATA_ORIGIN,
@@ -88,35 +89,17 @@ def synthetic_today(session: Session) -> dict:
     if not shell["loaded"]:
         return {
             **shell,
-            "attention": [],
-            "findings": [],
-            "recommendations": [],
-            "changes": [],
-            "totals": _empty_totals(),
+            "question": "What should I do today to move my opportunities forward?",
+            "control_note": (
+                "Sales OS recommends and organises this work. It does not contact the customer "
+                "or change HubSpot or Excel."
+            ),
+            "actions": [],
+            "groups": [],
         }
     run_synthetic_monitoring(session)
-    opportunities = _opportunity_rows(session)
-    open_items = [row for row in opportunities if not row["closed"]]
-    names = _opportunity_names(opportunities)
-    recommendations = _with_opportunity_names(_recommendations(session), names)[:8]
-    discrepancies = _open_discrepancies(session)
-    findings = list_synthetic_findings(session)
-    return {
-        **shell,
-        "attention": _attention_from_findings(findings),
-        "findings": findings,
-        "recommendations": recommendations,
-        "changes": _with_opportunity_names(_source_changes(session), names)[:8],
-        "totals": {
-            "open_count": len(open_items),
-            "hubspot_open": sum(1 for row in open_items if row["hubspot"]),
-            "excel_open": sum(1 for row in open_items if row["excel"]),
-            "pipeline": _pipeline_value(open_items),
-            "discrepancies": len(discrepancies),
-            "suggested_matches": sum(1 for row in opportunities if row["match_state"] == "suggested"),
-            "unmatched": sum(1 for row in opportunities if row["match_state"] in {"unmatched", "conflict"}),
-        },
-    }
+    assembled = assemble_today_actions(session)
+    return {**shell, **assembled}
 
 
 def synthetic_activity(session: Session, *, measure: str = "", source: str = "") -> dict:
@@ -308,14 +291,24 @@ def synthetic_insights(session: Session) -> dict:
     run_synthetic_monitoring(session)
     names = _opportunity_names(_opportunity_rows(session))
     findings = list_synthetic_findings(session)
+    discrepancies = [_discrepancy_payload(row) for row in _open_discrepancies(session)]
     return {
         **shell,
-        "discrepancies": [_discrepancy_payload(row) for row in _open_discrepancies(session)],
-        "risks": _attention_from_findings(findings),
+        "discrepancies": [
+            {**row, "opportunity_name": names.get(row["hubspot_ref"] or row["excel_ref"], row["hubspot_ref"] or row["excel_ref"])}
+            for row in discrepancies
+            if _insight_discrepancy(row)
+        ],
+        "field_discrepancy_count": sum(1 for row in discrepancies if not _insight_discrepancy(row)),
+        "risks": [],
         "findings": findings,
         "changes": _with_opportunity_names(_source_changes(session), names),
         "recommendations": _with_opportunity_names(_recommendations(session), names),
-        "note": "Monitoring findings and discrepancy insights recommend review. They do not declare a winning source.",
+        "note": (
+            "Insights is a support view. The daily to-do list is on Today. "
+            "Material discrepancies, source changes, and review history stay here. "
+            "Field-level differences stay on the opportunity detail. Neither source is marked correct."
+        ),
     }
 
 
@@ -833,6 +826,36 @@ def _pipeline_value(rows: list[dict]) -> int:
         except (TypeError, ValueError):
             continue
     return total
+
+
+INSIGHT_DISCREPANCY_FIELDS = frozenset(
+    {
+        "deal_value",
+        "stage",
+        "close_date",
+        "closed_status",
+        "match_unconfirmed",
+        "hubspot_only",
+        "excel_only",
+    }
+)
+
+
+def _insight_discrepancy(row: dict) -> bool:
+    field = row.get("field_name") or ""
+    if field in INSIGHT_DISCREPANCY_FIELDS:
+        return True
+    if field.endswith("_only_change"):
+        text = " ".join(
+            [
+                row.get("facts") or "",
+                row.get("possible_explanations") or "",
+                row.get("why_it_matters") or "",
+                row.get("supporting_evidence") or "",
+            ]
+        ).lower()
+        return any(token in text for token in ("deal_value", "stage", "close_date", "value"))
+    return False
 
 
 def _attention_from_findings(findings: list[dict]) -> list[dict]:
