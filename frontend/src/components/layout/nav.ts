@@ -25,10 +25,6 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
   {
-    section: "Synthetic demonstration",
-    items: [{ to: "/synthetic-timeline", label: "Synthetic timeline", icon: "timeline" }],
-  },
-  {
     section: "Helios demo fixture",
     items: [
       { to: "/briefing", label: "Daily Briefing", icon: "briefing" },
@@ -39,3 +35,41 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
 ];
+
+export const SYNTHETIC_NAV: { section: string; items: NavItem[] }[] = [
+  {
+    section: "Synthetic Sales Environment",
+    items: [
+      { to: "/synthetic", label: "Today", icon: "today", end: true },
+      { to: "/synthetic/activity", label: "Activity", icon: "activity" },
+      { to: "/synthetic/opportunities", label: "Opportunities", icon: "opportunities" },
+      { to: "/synthetic/customers", label: "Customers", icon: "customers" },
+      { to: "/synthetic/insights", label: "Insights", icon: "insights" },
+      { to: "/synthetic/crm-updates", label: "CRM updates", icon: "crm" },
+    ],
+  },
+  {
+    section: "Synthetic system",
+    items: [
+      { to: "/synthetic/status", label: "System status", icon: "status" },
+      { to: "/synthetic/timeline", label: "Timeline", icon: "timeline" },
+    ],
+  },
+];
+
+export const LIVE_NAV: { section: string; items: NavItem[] }[] = [
+  {
+    section: "Live",
+    items: [{ to: "/live", label: "Live environment", icon: "status", end: true }],
+  },
+];
+
+export type EnvironmentId = "helios" | "synthetic" | "live";
+
+export function environmentFromPath(pathname: string): EnvironmentId {
+  if (pathname === "/synthetic" || pathname.startsWith("/synthetic/") || pathname === "/synthetic-timeline") {
+    return "synthetic";
+  }
+  if (pathname === "/live" || pathname.startsWith("/live/")) return "live";
+  return "helios";
+}

@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from watson.api.deps import filter_params, get_db
-from watson.api.schemas import CommitmentIn, CommitmentPatch, DecisionIn, SettingsPatch, SyntheticTimelineAdvanceIn
+from watson.api.schemas import (
+    CommitmentIn,
+    CommitmentPatch,
+    DecisionIn,
+    SettingsPatch,
+    SyntheticMatchDecisionIn,
+    SyntheticTimelineAdvanceIn,
+)
 from watson.dal.filters import PortfolioFilter
 from watson.db.models import Approval, Commitment
 from watson.errors import AppError
@@ -49,6 +56,19 @@ from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
 from watson.services.isolation import IsolationError
 from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
 from watson.services.status import system_status
+from watson.services.synthetic_dashboard import (
+    synthetic_activity,
+    synthetic_crm_updates,
+    synthetic_customer_detail,
+    synthetic_customers,
+    synthetic_insights,
+    synthetic_opportunities,
+    synthetic_opportunity_detail,
+    synthetic_shell,
+    synthetic_status,
+    synthetic_today,
+)
+from watson.services.synthetic_match import confirm_suggested_match, reject_suggested_match, run_synthetic_matching
 from watson.services.synthetic_timeline import (
     advance_synthetic_demonstration,
     read_synthetic_demonstration,
@@ -93,6 +113,112 @@ def post_synthetic_timeline_reset(db: Session = Depends(get_db)) -> dict:
 def _synthetic_timeline_action(db: Session, action) -> dict:
     try:
         return action(db)
+    except IsolationError as exc:
+        db.rollback()
+        raise AppError(400, exc.message) from exc
+
+
+def _synthetic_read(db: Session, action):
+    try:
+        return action(db)
+    except IsolationError as exc:
+        raise AppError(404, exc.message) from exc
+
+
+@router.get("/synthetic/meta")
+def get_synthetic_meta(db: Session = Depends(get_db)) -> dict:
+    return synthetic_shell(db)
+
+
+@router.get("/synthetic/today")
+def get_synthetic_today(db: Session = Depends(get_db)) -> dict:
+    return synthetic_today(db)
+
+
+@router.get("/synthetic/activity")
+def get_synthetic_activity(measure: str = "", source: str = "", db: Session = Depends(get_db)) -> dict:
+    return synthetic_activity(db, measure=measure, source=source)
+
+
+@router.get("/synthetic/opportunities")
+def get_synthetic_opportunities(
+    q: str = "",
+    stage: str = "",
+    owner: str = "",
+    match_state: str = "",
+    source: str = "",
+    scope: str = "open",
+    db: Session = Depends(get_db),
+) -> dict:
+    if scope not in {"open", "all"}:
+        raise AppError(422, "Scope must be open or all.")
+    return synthetic_opportunities(
+        db,
+        q=q,
+        stage=stage,
+        owner=owner,
+        match_state=match_state,
+        source=source,
+        scope=scope,
+    )
+
+
+@router.get("/synthetic/opportunities/{opportunity_id}")
+def get_synthetic_opportunity(opportunity_id: str, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_read(db, lambda session: synthetic_opportunity_detail(session, opportunity_id))
+
+
+@router.get("/synthetic/customers")
+def get_synthetic_customers(q: str = "", db: Session = Depends(get_db)) -> dict:
+    return synthetic_customers(db, q=q)
+
+
+@router.get("/synthetic/customers/{customer_id:path}")
+def get_synthetic_customer(customer_id: str, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_read(db, lambda session: synthetic_customer_detail(session, customer_id))
+
+
+@router.get("/synthetic/insights")
+def get_synthetic_insights(db: Session = Depends(get_db)) -> dict:
+    return synthetic_insights(db)
+
+
+@router.get("/synthetic/crm-updates")
+def get_synthetic_crm_updates(db: Session = Depends(get_db)) -> dict:
+    return synthetic_crm_updates(db)
+
+
+@router.get("/synthetic/status")
+def get_synthetic_status(db: Session = Depends(get_db)) -> dict:
+    return synthetic_status(db)
+
+
+@router.post("/synthetic/matches/confirm")
+def post_synthetic_match_confirm(body: SyntheticMatchDecisionIn, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_match_decision(db, body, confirm_suggested_match)
+
+
+@router.post("/synthetic/matches/reject")
+def post_synthetic_match_reject(body: SyntheticMatchDecisionIn, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_match_decision(db, body, reject_suggested_match)
+
+
+def _synthetic_match_decision(db: Session, body: SyntheticMatchDecisionIn, action) -> dict:
+    try:
+        link = action(
+            db,
+            excel_ref=body.excel_ref,
+            hubspot_ref=body.hubspot_ref,
+            decided_by=body.decided_by,
+        )
+        run_synthetic_matching(db)
+        return {
+            "ok": True,
+            "organisation_id": link.organisation_id,
+            "excel_ref": link.excel_ref,
+            "hubspot_ref": link.hubspot_ref,
+            "match_state": link.match_state,
+        }
     except IsolationError as exc:
         db.rollback()
         raise AppError(400, exc.message) from exc

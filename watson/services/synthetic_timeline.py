@@ -153,7 +153,7 @@ def _state(session: Session) -> dict:
         "discrepancies": _discrepancy_counts(session),
         "recommendations": _count(session, Recommendation),
         "activities": _count(session, ActivityContext),
-        "cockpit_note": "Helios cockpit pages stay on the Helios fixture. Labelled synthetic cockpit pages are later work.",
+        "cockpit_note": "This timeline writes only to the synthetic organisation. Helios and live views stay separate.",
     }
 
 

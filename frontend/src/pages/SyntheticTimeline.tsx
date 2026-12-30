@@ -53,6 +53,7 @@ export function SyntheticTimelinePage() {
     setBusy(path);
     try {
       await sendJson<TimelinePayload>(path, "POST", body);
+      window.dispatchEvent(new Event("synthetic-refresh"));
       api.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The synthetic timeline did not update.");
@@ -68,6 +69,7 @@ export function SyntheticTimelinePage() {
   const data = api.data;
   return (
     <div>
+      <p className="text-xs font-medium uppercase tracking-wide text-sky-800">Synthetic Sales Environment</p>
       <PageHeader
         title="Synthetic timeline"
         description="Advance the fictional sales demonstration by days or weeks. This control writes only to the synthetic organisation."

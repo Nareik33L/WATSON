@@ -38,6 +38,12 @@ class SyntheticTimelineAdvanceIn(BaseModel):
     weeks: int = Field(default=0, ge=0, le=52)
 
 
+class SyntheticMatchDecisionIn(BaseModel):
+    excel_ref: str = Field(min_length=1, max_length=120)
+    hubspot_ref: str = Field(min_length=1, max_length=120)
+    decided_by: str = Field(default="synthetic-reviewer", max_length=200)
+
+
 class SettingsPatch(BaseModel):
     poll_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
     model: str | None = Field(default=None, max_length=128)
