@@ -66,8 +66,13 @@ def migrate(engine: Engine) -> None:
             Base.metadata.create_all(connection)
             _record(connection, "006_synthetic_excel_extract")
             log.info("Migration 006_synthetic_excel_extract applied")
+        if "007_synthetic_matching" not in applied:
+            log.info("Applying migration 007_synthetic_matching")
+            Base.metadata.create_all(connection)
+            _record(connection, "007_synthetic_matching")
+            log.info("Migration 007_synthetic_matching applied")
         else:
-            log.info("Migrations current at 006_synthetic_excel_extract")
+            log.info("Migrations current at 007_synthetic_matching")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

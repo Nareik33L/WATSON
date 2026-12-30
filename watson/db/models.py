@@ -653,6 +653,65 @@ class SyntheticExcelExtract(Base):
     )
 
 
+class SyntheticDiscrepancy(Base):
+    """One HubSpot/Excel difference. Neither source is marked correct."""
+
+    __tablename__ = "synthetic_discrepancies"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    identity_key: Mapped[str] = mapped_column(String(400), index=True)
+    hubspot_ref: Mapped[str] = mapped_column(String(120), default="")
+    excel_ref: Mapped[str] = mapped_column(String(120), default="")
+    field_name: Mapped[str] = mapped_column(String(64), default="")
+    hubspot_value: Mapped[str] = mapped_column(Text, default="")
+    excel_value: Mapped[str] = mapped_column(Text, default="")
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    review_action: Mapped[str] = mapped_column(Text, default="")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="")
+    facts: Mapped[str] = mapped_column(Text, default="")
+    possible_explanations: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default="new")
+    first_seen_version: Mapped[str] = mapped_column(String(64), default="")
+    last_seen_version: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "identity_key", name="uq_synthetic_discrepancy"),
+    )
+
+
+class SyntheticSourceChange(Base):
+    """A recorded field change on one synthetic source."""
+
+    __tablename__ = "synthetic_source_changes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    opportunity_ref: Mapped[str] = mapped_column(String(120), default="")
+    field_name: Mapped[str] = mapped_column(String(64), default="")
+    previous_value: Mapped[str] = mapped_column(Text, default="")
+    current_value: Mapped[str] = mapped_column(Text, default="")
+    changed_at: Mapped[str] = mapped_column(String(64), default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "source_system",
+            "opportunity_ref",
+            "field_name",
+            "changed_at",
+            "current_value",
+            name="uq_synthetic_source_change",
+        ),
+    )
+
+
 class SyntheticTimeline(Base):
     """Synthetic-only demonstration clock. It is not the machine clock."""
 

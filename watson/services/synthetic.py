@@ -2,8 +2,8 @@
 
 Startup still registers the empty synthetic environment. S2 loads the
 fictional HubSpot pack through a separate adapter. S3 loads the fictional
-Excel workbook through a separate adapter. Matching, dashboard
-demonstration, monitoring, and recommendations stay later.
+Excel workbook through a separate adapter. S4 matches those sources and
+records review findings. Dashboard demonstration stays later.
 The synthetic timeline stores a date on org_synthetic and never changes
 the real system clock.
 """
@@ -33,7 +33,9 @@ from watson.db.models import (
     SourceRef,
     SyncBatch,
     SyncRun,
+    SyntheticDiscrepancy,
     SyntheticExcelExtract,
+    SyntheticSourceChange,
     SyntheticTimeline,
 )
 from watson.services.audit import new_id
@@ -59,6 +61,8 @@ SYNTHETIC_WIPE_ORDER = (
     RecommendationDecision,
     Recommendation,
     MonitorFinding,
+    SyntheticDiscrepancy,
+    SyntheticSourceChange,
     OpportunityLink,
     SyntheticExcelExtract,
     ActivityContext,
