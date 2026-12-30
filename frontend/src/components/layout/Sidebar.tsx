@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
-import { LIVE_NAV, NAV, SYNTHETIC_NAV, environmentFromPath } from "@/components/layout/nav";
+import { LIVE_NAV, NAV, REAL_NAV, SYNTHETIC_NAV, environmentFromPath } from "@/components/layout/nav";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -43,6 +43,7 @@ const SUBTITLES = {
   helios: "Helios Demo",
   synthetic: "Sales OS",
   live: "Live · gated",
+  real: "Real feed · not connected",
 };
 
 export function Sidebar({
@@ -56,7 +57,7 @@ export function Sidebar({
 }) {
   const location = useLocation();
   const environment = environmentFromPath(location.pathname);
-  const groups = environment === "synthetic" ? SYNTHETIC_NAV : environment === "live" ? LIVE_NAV : NAV;
+  const groups = environment === "synthetic" ? SYNTHETIC_NAV : environment === "real" ? REAL_NAV : environment === "live" ? LIVE_NAV : NAV;
   return (
     <aside className={cn("flex h-full w-64 flex-col bg-navy-950 text-[#d5deea]", className)}>
       <div className="flex items-center gap-3 px-5 py-6">

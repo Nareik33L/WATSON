@@ -14,6 +14,7 @@ import { Insights } from "@/pages/Insights";
 import { Integrations } from "@/pages/Integrations";
 import { LiveEnvironmentPage } from "@/pages/LiveEnvironment";
 import { Overview } from "@/pages/Overview";
+import { RealEmailFolderPage, RealFeedTodayPage } from "@/pages/RealFeed";
 import { SettingsPage } from "@/pages/Settings";
 import { SyntheticTimelinePage } from "@/pages/SyntheticTimeline";
 import { SyntheticActivityPage } from "@/pages/synthetic/Activity";
@@ -48,6 +49,8 @@ export function App() {
           <Route path="status" element={<SystemStatus />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="live" element={<LiveEnvironmentPage />} />
+          <Route path="real" element={<RealFeedTodayPage />} />
+          <Route path="real/email" element={<RealEmailFolderPage />} />
           <Route path="synthetic" element={<SyntheticTodayPage />} />
           <Route path="synthetic/activity" element={<SyntheticActivityPage />} />
           <Route path="synthetic/opportunities" element={<SyntheticOpportunitiesPage />} />

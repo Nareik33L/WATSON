@@ -64,9 +64,20 @@ export const LIVE_NAV: { section: string; items: NavItem[] }[] = [
   },
 ];
 
-export type EnvironmentId = "helios" | "synthetic" | "live";
+export const REAL_NAV: { section: string; items: NavItem[] }[] = [
+  {
+    section: "Real feed",
+    items: [
+      { to: "/real", label: "Today", icon: "today", end: true },
+      { to: "/real/email", label: "Email folder", icon: "files" },
+    ],
+  },
+];
+
+export type EnvironmentId = "helios" | "synthetic" | "live" | "real";
 
 export function environmentFromPath(pathname: string): EnvironmentId {
+  if (pathname === "/real" || pathname.startsWith("/real/")) return "real";
   if (pathname === "/live" || pathname.startsWith("/live/")) return "live";
   if (
     pathname === "/" ||

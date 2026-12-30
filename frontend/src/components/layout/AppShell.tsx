@@ -2,7 +2,7 @@ import { Menu } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { environmentFromPath, type EnvironmentId } from "@/components/layout/nav";
+import { environmentFromPath } from "@/components/layout/nav";
 import { useApi } from "@/lib/useApi";
 import type { Meta } from "@/lib/types";
 
@@ -39,6 +39,8 @@ const TITLES: [string, string][] = [
   ["/synthetic/timeline", "Synthetic timeline"],
   ["/synthetic-timeline", "Synthetic timeline"],
   ["/synthetic", "Synthetic today"],
+  ["/real/email", "Email folder"],
+  ["/real", "Real feed"],
   ["/live", "Live environment"],
   ["/deals/", "Opportunity"],
   ["/customers/", "Customer"],
@@ -62,10 +64,9 @@ function pageTitle(pathname: string): string {
   return match?.[1] ?? "Command Centre";
 }
 
-const ENVIRONMENTS: { id: EnvironmentId; label: string; path: string }[] = [
-  { id: "synthetic", label: "Sales OS", path: "/" },
-  { id: "helios", label: "Helios Demo", path: "/briefing" },
-  { id: "live", label: "Live", path: "/live" },
+const FEEDS: { id: "synthetic" | "real"; label: string; path: string }[] = [
+  { id: "synthetic", label: "Synthetic", path: "/" },
+  { id: "real", label: "Real feed", path: "/real" },
 ];
 
 export function AppShell() {
@@ -100,10 +101,12 @@ export function AppShell() {
     environment === "synthetic"
       ? syntheticApi.data?.disclaimer ??
         "Synthetic Sales Environment. Fictional HubSpot and Excel records only. Helios and live HubSpot data are not shown here."
-      : environment === "live"
-        ? "Live environment. Live HubSpot context stays hidden unless every existing security gate passes."
-        : metaApi.data?.disclaimer ??
-          "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running.";
+      : environment === "real"
+        ? "Real feed. Not connected. CRM connections are off, and no live customer data is shown. Synthetic data is not mixed in."
+        : environment === "live"
+          ? "Live environment. Live HubSpot context stays hidden unless every existing security gate passes."
+          : metaApi.data?.disclaimer ??
+            "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running.";
 
   return (
     <WorkspaceContext.Provider value={workspace}>
@@ -131,34 +134,35 @@ export function AppShell() {
               <Menu className="h-5 w-5" />
             </button>
             <div className="text-sm font-semibold tracking-tight text-ink">{pageTitle(location.pathname)}</div>
-            <label className="ml-auto flex items-center gap-2 text-sm">
-              <span className="hidden text-muted sm:inline">Environment</span>
-              <select
-                aria-label="Select environment"
-                data-testid="environment-switcher"
-                className="h-10 rounded-lg border border-line bg-white px-2.5 text-sm"
-                value={environment}
-                onChange={(event) => {
-                  const next = ENVIRONMENTS.find((item) => item.id === event.target.value);
-                  if (next) navigate(next.path);
-                }}
-              >
-                {ENVIRONMENTS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="ml-auto flex items-center gap-2" role="group" aria-label="Data feed" data-testid="feed-toggle">
+              {FEEDS.map((feed) => {
+                const active = environment === feed.id || (feed.id === "synthetic" && environment === "helios");
+                return (
+                  <button
+                    key={feed.id}
+                    type="button"
+                    data-testid={`feed-${feed.id}`}
+                    className={
+                      active
+                        ? "h-10 rounded-lg bg-navy-700 px-3.5 text-sm font-medium text-white"
+                        : "h-10 rounded-lg bg-white px-3.5 text-sm font-medium text-ink ring-1 ring-line hover:bg-slate-50"
+                    }
+                    onClick={() => navigate(feed.path)}
+                  >
+                    {feed.label}
+                  </button>
+                );
+              })}
+            </div>
             <div className="hidden text-sm text-muted sm:block">
-              {environment === "helios" ? metaApi.data?.user.name ?? "Alex Harrington" : environment === "synthetic" ? "Synthetic reviewer" : "Live gated"}
+              {environment === "real" ? "Not connected" : environment === "helios" ? metaApi.data?.user.name ?? "Alex Harrington" : environment === "synthetic" ? "Synthetic reviewer" : "Live gated"}
             </div>
           </header>
           <div
             className={
               environment === "synthetic"
                 ? "border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-[13px] leading-5 text-sky-950 sm:px-6"
-                : environment === "live"
+                : environment === "real" || environment === "live"
                   ? "border-b border-slate-300 bg-slate-100 px-4 py-2.5 text-[13px] leading-5 text-slate-900 sm:px-6"
                   : "border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] leading-5 text-amber-950 sm:px-6"
             }

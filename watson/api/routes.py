@@ -56,6 +56,7 @@ from watson.services.file_protection import protect_data_files
 from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
 from watson.services.isolation import IsolationError
 from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
+from watson.services.real_feed import real_feed_status
 from watson.services.status import system_status
 from watson.services.synthetic_dashboard import (
     synthetic_activity,
@@ -452,6 +453,11 @@ def get_integrations(db: Session = Depends(get_db)) -> dict:
 @router.get("/system-status")
 def get_system_status(request: Request, db: Session = Depends(get_db)) -> dict:
     return system_status(db, current_organisation_id(), request.app.state.settings.database_path)
+
+
+@router.get("/real-feed")
+def get_real_feed(request: Request) -> dict:
+    return real_feed_status(request.app.state.settings.database_path)
 
 
 @router.get("/live/recommendations")
