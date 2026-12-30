@@ -38,6 +38,14 @@ class SyntheticTimelineAdvanceIn(BaseModel):
     weeks: int = Field(default=0, ge=0, le=52)
 
 
+class SyntheticTodayDecisionIn(BaseModel):
+    decision: Literal["accept", "action", "reject", "edit", "defer", "complete"]
+    reason: str = Field(default="", max_length=1000)
+    edited_text: str = Field(default="", max_length=2000)
+    defer_days: int = Field(default=7, ge=1, le=90)
+    decided_by: str = Field(default="synthetic-reviewer", max_length=200)
+
+
 class SyntheticMatchDecisionIn(BaseModel):
     excel_ref: str = Field(min_length=1, max_length=120)
     hubspot_ref: str = Field(min_length=1, max_length=120)

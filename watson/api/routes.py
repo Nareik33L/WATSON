@@ -11,6 +11,7 @@ from watson.api.schemas import (
     SettingsPatch,
     SyntheticMatchDecisionIn,
     SyntheticTimelineAdvanceIn,
+    SyntheticTodayDecisionIn,
 )
 from watson.dal.filters import PortfolioFilter
 from watson.db.models import Approval, Commitment
@@ -133,8 +134,23 @@ def get_synthetic_meta(db: Session = Depends(get_db)) -> dict:
 
 
 @router.get("/synthetic/today")
-def get_synthetic_today(db: Session = Depends(get_db)) -> dict:
-    return synthetic_today(db)
+def get_synthetic_today(request: Request, db: Session = Depends(get_db)) -> dict:
+    return synthetic_today(db, request.app.state.settings)
+
+
+@router.post("/synthetic/today/actions/{recommendation_id}/decision")
+def post_synthetic_today_decision(recommendation_id: str, body: SyntheticTodayDecisionIn, db: Session = Depends(get_db)) -> dict:
+    from watson.services.synthetic_today_ai import decide_today_action
+
+    return decide_today_action(
+        db,
+        recommendation_id=recommendation_id,
+        decision=body.decision,
+        reason=body.reason,
+        edited_text=body.edited_text,
+        defer_days=body.defer_days,
+        decided_by=body.decided_by,
+    )
 
 
 @router.get("/synthetic/activity")

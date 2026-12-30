@@ -129,6 +129,14 @@ export interface SyntheticTodayAction {
   close_date: string;
   control_note: string;
   data_origin: string;
+  recommendation_id?: string;
+  original_text?: string;
+  edited?: boolean;
+  status?: string;
+  facts?: string;
+  interpretation?: string;
+  ai_rewritten?: boolean;
+  issue?: string;
 }
 
 export interface SyntheticTodayGroup {

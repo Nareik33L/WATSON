@@ -84,7 +84,7 @@ def synthetic_shell(session: Session) -> dict:
     }
 
 
-def synthetic_today(session: Session) -> dict:
+def synthetic_today(session: Session, settings=None) -> dict:
     shell = synthetic_shell(session)
     if not shell["loaded"]:
         return {
@@ -96,10 +96,16 @@ def synthetic_today(session: Session) -> dict:
             ),
             "actions": [],
             "groups": [],
+            "ai_used": False,
+            "ai_message": "No local model ran. Deterministic actions are shown from stored evidence.",
         }
     run_synthetic_monitoring(session)
     assembled = assemble_today_actions(session)
-    return {**shell, **assembled}
+    if settings is None:
+        return {**shell, **assembled, "ai_used": False, "ai_message": "No local model ran. Deterministic actions are shown from stored evidence."}
+    from watson.services.synthetic_today_ai import refine_today_list
+
+    return {**shell, **refine_today_list(session, settings, assembled)}
 
 
 def synthetic_activity(session: Session, *, measure: str = "", source: str = "") -> dict:

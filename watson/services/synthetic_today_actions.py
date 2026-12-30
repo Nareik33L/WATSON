@@ -527,6 +527,7 @@ def _action(
     evidence_ids = ",".join(dict.fromkeys(part for row in findings for part in (row.get("evidence_ids") or "").split(",") if part))
     return {
         "id": f"{issue}:{opportunity['key']}",
+        "issue": issue,
         "group": group,
         "group_label": GROUP_LABELS[group],
         "priority": priority,
