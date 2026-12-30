@@ -25,6 +25,10 @@ export const NAV: { section: string; items: NavItem[] }[] = [
     ],
   },
   {
+    section: "Synthetic demonstration",
+    items: [{ to: "/synthetic-timeline", label: "Synthetic timeline", icon: "timeline" }],
+  },
+  {
     section: "Helios demo fixture",
     items: [
       { to: "/briefing", label: "Daily Briefing", icon: "briefing" },

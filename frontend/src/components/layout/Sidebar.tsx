@@ -12,6 +12,7 @@ import {
   Settings,
   Shield,
   SunMedium,
+  Timer,
   type LucideIcon,
 } from "lucide-react";
 import { NavLink } from "react-router-dom";
@@ -35,6 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
   status: Shield,
   integrations: Plug,
   settings: Settings,
+  timeline: Timer,
 };
 
 export function Sidebar({

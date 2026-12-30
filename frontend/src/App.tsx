@@ -14,6 +14,7 @@ import { Insights } from "@/pages/Insights";
 import { Integrations } from "@/pages/Integrations";
 import { Overview } from "@/pages/Overview";
 import { SettingsPage } from "@/pages/Settings";
+import { SyntheticTimelinePage } from "@/pages/SyntheticTimeline";
 import { SystemStatus } from "@/pages/SystemStatus";
 
 export function App() {
@@ -35,6 +36,7 @@ export function App() {
           <Route path="insights" element={<Insights />} />
           <Route path="integrations" element={<Integrations />} />
           <Route path="status" element={<SystemStatus />} />
+          <Route path="synthetic-timeline" element={<SyntheticTimelinePage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<p className="text-sm text-muted">That page is not in the command centre.</p>} />
         </Route>

@@ -3,7 +3,8 @@
 Startup still registers the empty synthetic environment. S2 loads the
 fictional HubSpot pack through a separate adapter. S3 loads the fictional
 Excel workbook through a separate adapter. S4 matches those sources and
-records review findings. Dashboard demonstration stays later.
+records review findings. S5 adds a demonstration timeline that releases
+scheduled events. The labelled cockpit stays later.
 The synthetic timeline stores a date on org_synthetic and never changes
 the real system clock.
 """

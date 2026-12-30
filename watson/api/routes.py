@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from watson.api.deps import filter_params, get_db
-from watson.api.schemas import CommitmentIn, CommitmentPatch, DecisionIn, SettingsPatch
+from watson.api.schemas import CommitmentIn, CommitmentPatch, DecisionIn, SettingsPatch, SyntheticTimelineAdvanceIn
 from watson.dal.filters import PortfolioFilter
 from watson.db.models import Approval, Commitment
 from watson.errors import AppError
@@ -46,8 +46,15 @@ from watson.services.credentials import (
 )
 from watson.services.file_protection import protect_data_files
 from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
+from watson.services.isolation import IsolationError
 from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
 from watson.services.status import system_status
+from watson.services.synthetic_timeline import (
+    advance_synthetic_demonstration,
+    read_synthetic_demonstration,
+    reset_synthetic_demonstration,
+    start_synthetic_demonstration,
+)
 from watson.services.sync import manual_refresh
 from watson.tenant import LIVE_ORG_ID, current_organisation_id
 from watson.dal import queries
@@ -58,6 +65,37 @@ router = APIRouter()
 @router.get("/health")
 def get_health(db: Session = Depends(get_db)) -> dict:
     return health(db)
+
+
+@router.get("/synthetic/timeline")
+def get_synthetic_timeline(db: Session = Depends(get_db)) -> dict:
+    return read_synthetic_demonstration(db)
+
+
+@router.post("/synthetic/timeline/start")
+def post_synthetic_timeline_start(db: Session = Depends(get_db)) -> dict:
+    return _synthetic_timeline_action(db, start_synthetic_demonstration)
+
+
+@router.post("/synthetic/timeline/advance")
+def post_synthetic_timeline_advance(body: SyntheticTimelineAdvanceIn, db: Session = Depends(get_db)) -> dict:
+    def _advance(session: Session) -> dict:
+        return advance_synthetic_demonstration(session, days=body.days, weeks=body.weeks)
+
+    return _synthetic_timeline_action(db, _advance)
+
+
+@router.post("/synthetic/timeline/reset")
+def post_synthetic_timeline_reset(db: Session = Depends(get_db)) -> dict:
+    return _synthetic_timeline_action(db, reset_synthetic_demonstration)
+
+
+def _synthetic_timeline_action(db: Session, action) -> dict:
+    try:
+        return action(db)
+    except IsolationError as exc:
+        db.rollback()
+        raise AppError(400, exc.message) from exc
 
 
 @router.get("/meta")

@@ -33,6 +33,11 @@ class CommitmentPatch(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class SyntheticTimelineAdvanceIn(BaseModel):
+    days: int = Field(default=0, ge=0, le=366)
+    weeks: int = Field(default=0, ge=0, le=52)
+
+
 class SettingsPatch(BaseModel):
     poll_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
     model: str | None = Field(default=None, max_length=128)

@@ -85,6 +85,7 @@ DEALS = (
         "owner": "syn_own_lena",
         "versions": (
             {"modified": "2026-02-24T11:00:00Z", "name": "Plant OS — two sites", "stage": "proposal", "value": "185000", "close": "2026-04-17", "next_step": ""},
+            {"modified": "2026-03-09T11:00:00Z", "name": "Plant OS — two sites", "stage": "proposal", "value": "185000", "close": "2026-04-17", "next_step": "Prepare the three-year price and phased payment schedule."},
         ),
     },
     {
@@ -102,6 +103,7 @@ DEALS = (
         "versions": (
             {"modified": "2026-02-13T11:00:00Z", "name": "Fleet Control — foundry", "stage": "proposal", "value": "198000", "close": "2026-03-27", "next_step": "Confirm decision criteria."},
             {"modified": "2026-02-26T11:00:00Z", "name": "Fleet Control — foundry", "stage": "proposal", "value": "198000", "close": "2026-04-17", "next_step": "Confirm decision criteria and implementation timetable."},
+            {"modified": "2026-03-18T11:00:00Z", "name": "Fleet Control — foundry", "stage": "proposal", "value": "186000", "close": "2026-04-17", "next_step": "Confirm decision criteria and implementation timetable."},
         ),
     },
     {

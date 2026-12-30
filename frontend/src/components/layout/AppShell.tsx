@@ -31,6 +31,7 @@ const TITLES: [string, string][] = [
   ["/files", "Files & Reports"],
   ["/activity", "Activity"],
   ["/status", "System status"],
+  ["/synthetic-timeline", "Synthetic timeline"],
   ["/integrations", "Integrations"],
   ["/settings", "Settings"],
 ];
