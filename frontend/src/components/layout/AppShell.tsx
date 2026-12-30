@@ -57,14 +57,14 @@ const TITLES: [string, string][] = [
 ];
 
 function pageTitle(pathname: string): string {
-  if (pathname === "/") return "Today";
+  if (pathname === "/" || pathname === "/synthetic") return "Today";
   const match = TITLES.find(([prefix]) => pathname.startsWith(prefix));
   return match?.[1] ?? "Command Centre";
 }
 
 const ENVIRONMENTS: { id: EnvironmentId; label: string; path: string }[] = [
-  { id: "helios", label: "Helios Demo", path: "/" },
-  { id: "synthetic", label: "Synthetic Sales Environment", path: "/synthetic" },
+  { id: "synthetic", label: "Sales OS", path: "/" },
+  { id: "helios", label: "Helios Demo", path: "/briefing" },
   { id: "live", label: "Live", path: "/live" },
 ];
 
@@ -121,22 +121,22 @@ export function AppShell() {
           </div>
         ) : null}
         <div className="lg:pl-64">
-          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur">
+          <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur sm:px-6">
             <button
               type="button"
-              className="grid h-9 w-9 place-items-center rounded-md text-ink hover:bg-slate-100 lg:hidden"
+              className="grid h-10 w-10 place-items-center rounded-lg text-ink hover:bg-slate-100 lg:hidden"
               aria-label="Open menu"
               onClick={() => setOpen(true)}
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div className="text-sm font-medium text-ink">{pageTitle(location.pathname)}</div>
+            <div className="text-sm font-semibold tracking-tight text-ink">{pageTitle(location.pathname)}</div>
             <label className="ml-auto flex items-center gap-2 text-sm">
               <span className="hidden text-muted sm:inline">Environment</span>
               <select
                 aria-label="Select environment"
                 data-testid="environment-switcher"
-                className="h-9 rounded-md border border-line bg-white px-2 text-sm"
+                className="h-10 rounded-lg border border-line bg-white px-2.5 text-sm"
                 value={environment}
                 onChange={(event) => {
                   const next = ENVIRONMENTS.find((item) => item.id === event.target.value);
@@ -157,10 +157,10 @@ export function AppShell() {
           <div
             className={
               environment === "synthetic"
-                ? "border-b border-sky-200 bg-sky-50 px-4 py-2 text-[13px] text-sky-950"
+                ? "border-b border-sky-200 bg-sky-50 px-4 py-2.5 text-[13px] leading-5 text-sky-950 sm:px-6"
                 : environment === "live"
-                  ? "border-b border-slate-300 bg-slate-100 px-4 py-2 text-[13px] text-slate-900"
-                  : "border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-950"
+                  ? "border-b border-slate-300 bg-slate-100 px-4 py-2.5 text-[13px] leading-5 text-slate-900 sm:px-6"
+                  : "border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] leading-5 text-amber-950 sm:px-6"
             }
             data-testid="demo-banner"
           >
@@ -172,7 +172,7 @@ export function AppShell() {
               </span>
             ) : null}
           </div>
-          <main id="content" className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6">
+          <main id="content" className="mx-auto w-full max-w-[1180px] px-4 py-8 sm:px-8">
             <Outlet />
           </main>
         </div>

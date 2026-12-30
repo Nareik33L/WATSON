@@ -46,7 +46,7 @@ export function SyntheticOpportunitiesPage() {
       shell={data}
       onReload={api.reload}
     >
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2">
         <Button variant={scope === "open" ? "primary" : "secondary"} onClick={() => setFilter("scope", "")}>Open</Button>
         <Button variant={scope === "all" ? "primary" : "secondary"} onClick={() => setFilter("scope", "all")}>All</Button>
         <Input aria-label="Search synthetic opportunities" placeholder="Search company or opportunity" value={q} onChange={(event) => setQ(event.target.value)} className="max-w-xs" />
@@ -70,7 +70,7 @@ export function SyntheticOpportunitiesPage() {
           <option value="excel_only">Excel only</option>
         </Select>
       </div>
-      <div className="mt-4">
+      <div className="mt-5">
         <DataTable
           rows={data.items}
           empty="No synthetic opportunities match these filters."

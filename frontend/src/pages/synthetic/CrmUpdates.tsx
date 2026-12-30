@@ -21,7 +21,7 @@ export function SyntheticCrmUpdatesPage() {
       shell={api.data}
       onReload={api.reload}
     >
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <ChangeCard title="Synthetic HubSpot record changes" items={hubspot} empty="No HubSpot record changes are stored for this synthetic date." />
         <ChangeCard title="Synthetic Excel record changes" items={excel} empty="No Excel record changes are stored for this synthetic date. Advance to workbook version 2 or 3 to see later spreadsheet changes." />
       </div>
@@ -32,7 +32,7 @@ export function SyntheticCrmUpdatesPage() {
 function ChangeCard({ title, items, empty }: { title: string; items: SyntheticChange[]; empty: string }) {
   return (
     <Card>
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="text-sm font-semibold tracking-tight text-ink">{title}</h2>
       {items.length ? (
         <ul className="mt-3 space-y-3 text-sm">
           {items.map((item) => (

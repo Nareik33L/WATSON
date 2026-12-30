@@ -22,9 +22,9 @@ export function SyntheticPage({
       <p className="text-xs font-medium uppercase tracking-wide text-sky-800" data-testid="synthetic-label">
         Synthetic Sales Environment
       </p>
-      <h1 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-1 max-w-3xl text-sm text-muted">{description}</p>
-      <p className="mt-1 text-xs text-muted">
+      <h1 className="mt-2 text-[1.75rem] font-semibold tracking-tight text-ink">{title}</h1>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-muted">{description}</p>
+      <p className="mt-2 text-xs leading-5 text-muted">
         Synthetic date {shell.current_date}. Workbook {shell.workbook_version || "not loaded"}
         {shell.workbook_label ? ` · ${shell.workbook_label}` : ""}. {shell.real_clock_note}
       </p>
@@ -51,14 +51,14 @@ export function SyntheticEmpty({ message, onReload }: { message: string; onReloa
     }
   }
   return (
-    <Card className="mt-4">
+    <Card className="mt-6">
       <Notice tone="info">{message}</Notice>
       {error ? <div className="mt-3"><ErrorNote message={error} /></div> : null}
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy} onClick={() => void start()}>
           Start synthetic demonstration
         </Button>
-        <Link to="/synthetic/timeline" className="inline-flex h-9 items-center text-sm text-accent hover:underline">
+        <Link to="/synthetic/timeline" className="inline-flex h-10 items-center text-sm text-accent hover:underline">
           Open the timeline
         </Link>
       </div>
@@ -83,9 +83,9 @@ export function SyntheticTimelineStrip({ loaded, onReload }: { loaded: boolean; 
     }
   }
   return (
-    <div className="mt-3 rounded-lg border border-line bg-white px-3 py-2">
+    <div className="mt-5 rounded-2xl border border-line bg-white px-4 py-3 shadow-card">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/synthetic/timeline" className="text-sm text-accent hover:underline">
+        <Link to="/synthetic/timeline" className="mr-1 text-sm font-medium text-accent hover:underline">
           Timeline
         </Link>
         <Button disabled={!loaded || Boolean(busy)} onClick={() => void run("/api/synthetic/timeline/advance", { days: 7 })}>
@@ -103,8 +103,8 @@ export function SyntheticTimelineStrip({ loaded, onReload }: { loaded: boolean; 
 export function FactBlock({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-muted">{label}</div>
-      <div className="text-sm text-ink">{value || "—"}</div>
+      <div className="text-xs font-medium uppercase tracking-wide text-muted">{label}</div>
+      <div className="mt-1 text-sm leading-6 text-ink">{value || "—"}</div>
     </div>
   );
 }

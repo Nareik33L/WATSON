@@ -26,11 +26,11 @@ export function SyntheticInsightsPage() {
     >
       <p className="mt-3 text-sm text-muted">{data.note}</p>
       <p className="mt-2 text-sm">
-        <Link to="/synthetic" className="text-accent hover:underline">Open Today</Link>
+        <Link to="/" className="text-accent hover:underline">Open Today</Link>
         {" "}for the prioritised actions. Field-level differences stay on each opportunity.
       </p>
-      <Card className="mt-4">
-        <h2 className="text-sm font-semibold">Material HubSpot and Excel differences</h2>
+      <Card className="mt-5">
+        <h2 className="text-sm font-semibold tracking-tight text-ink">Material HubSpot and Excel differences</h2>
         {data.discrepancies.length ? (
           <ul className="mt-3 space-y-4">
             {data.discrepancies.map((item) => (
@@ -56,7 +56,7 @@ export function SyntheticInsightsPage() {
           </p>
         ) : null}
       </Card>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Review history</h2>
           {data.recommendations.length ? (

@@ -52,37 +52,39 @@ export function SyntheticTodayPage() {
       shell={data}
       onReload={api.reload}
     >
-      <p className="mt-3 max-w-3xl text-sm text-muted">
+      <p className="mt-4 max-w-3xl text-sm leading-6 text-muted">
         {data.control_note || "Sales OS recommends and organises this work. It does not contact the customer or change HubSpot or Excel."}
       </p>
-      {decisionError ? <p className="mt-2 text-sm text-bad">{decisionError}</p> : null}
+      {decisionError ? <p className="mt-3 text-sm text-bad">{decisionError}</p> : null}
       {items.length ? (
-        <ol className="mt-4 space-y-3">
+        <ol className="mt-6 max-w-3xl space-y-4">
           {items.map((item) => (
             <li key={item.recommendation_id || item.id}>
-              <Card>
-                <p className="text-sm font-medium text-ink">{item.what_to_do}</p>
-                <p className="mt-2 text-sm text-ink">
-                  <span className="font-medium">Why: </span>
+              <Card className="border-l-4 border-l-navy-700 p-5 sm:p-6">
+                <p className="text-base font-semibold leading-6 tracking-tight text-ink">{item.what_to_do}</p>
+                <p className="mt-3 text-[15px] leading-7 text-ink">
+                  <span className="font-medium text-muted">Why: </span>
                   {item.why_now}
                 </p>
-                <p className="mt-2">
+                <p className="mt-3">
                   <Link
                     to={`/synthetic/opportunities/${encodeURIComponent(item.opportunity_ref)}`}
-                    className="text-sm text-accent hover:underline"
+                    className="text-sm font-medium text-accent hover:underline"
                   >
                     {item.customer_name} · {item.opportunity_name}
                   </Link>
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-5 flex flex-wrap gap-2">
                   <Button
                     variant="primary"
+                    className="min-w-[7.5rem]"
                     disabled={!item.recommendation_id || busy === item.recommendation_id}
                     onClick={() => void decide(item, "accept")}
                   >
                     Accept
                   </Button>
                   <Button
+                    className="min-w-[7.5rem]"
                     disabled={!item.recommendation_id || busy === item.recommendation_id}
                     onClick={() => void decide(item, "reject")}
                   >
@@ -94,8 +96,8 @@ export function SyntheticTodayPage() {
           ))}
         </ol>
       ) : (
-        <Card className="mt-4">
-          <p className="text-sm text-muted">No sales actions are recommended for this synthetic date.</p>
+        <Card className="mt-6 max-w-3xl">
+          <p className="text-sm leading-6 text-muted">No sales actions are recommended for this synthetic date.</p>
         </Card>
       )}
     </SyntheticPage>

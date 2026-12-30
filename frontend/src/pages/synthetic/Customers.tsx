@@ -35,10 +35,10 @@ export function SyntheticCustomersPage() {
       shell={api.data}
       onReload={api.reload}
     >
-      <div className="mt-4 max-w-sm">
+      <div className="mt-5 max-w-sm">
         <Input aria-label="Search synthetic customers" placeholder="Search companies" value={q} onChange={(event) => setQ(event.target.value)} />
       </div>
-      <div className="mt-4">
+      <div className="mt-5">
         <DataTable
           rows={api.data.items}
           empty="No synthetic customers match this search."

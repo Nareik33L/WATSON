@@ -34,7 +34,7 @@ export function SyntheticActivityPage() {
       shell={data}
       onReload={api.reload}
     >
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-5 flex flex-wrap gap-2">
         {MEASURES.map((item) => (
           <Button key={item.id || "all"} variant={measure === item.id ? "primary" : "secondary"} onClick={() => setMeasure(item.id)}>
             {item.label}
@@ -42,12 +42,12 @@ export function SyntheticActivityPage() {
         ))}
       </div>
       {measure === "" ? (
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-5 grid gap-4 lg:grid-cols-2">
           <ActivityCard title="Customer engagement" items={engagement} empty="No customer engagement is stored for this synthetic date." />
           <ActivityCard title="Internal sales activity" items={internal} empty="No internal sales activity is stored for this synthetic date." />
         </div>
       ) : (
-        <div className="mt-4">
+        <div className="mt-5">
           <ActivityCard
             title={MEASURES.find((item) => item.id === measure)?.label ?? "Activity"}
             items={data.items}
@@ -62,7 +62,7 @@ export function SyntheticActivityPage() {
 function ActivityCard({ title, items, empty }: { title: string; items: SyntheticActivity[]; empty: string }) {
   return (
     <Card>
-      <h2 className="text-sm font-semibold">{title}</h2>
+      <h2 className="text-sm font-semibold tracking-tight text-ink">{title}</h2>
       {items.length ? (
         <ul className="mt-3 divide-y divide-line">
           {items.map((item) => (

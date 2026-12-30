@@ -37,7 +37,7 @@ export function SyntheticStatusPage() {
       shell={data}
       onReload={api.reload}
     >
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Environment</h2>
           <dl className="mt-3 space-y-2 text-sm">
@@ -59,7 +59,7 @@ export function SyntheticStatusPage() {
           <p className="mt-3 text-xs text-muted">{data.processing_note}</p>
         </Card>
       </div>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Data sources</h2>
         <ul className="mt-3 space-y-3 text-sm">
           {data.sources.map((source) => (
@@ -75,7 +75,7 @@ export function SyntheticStatusPage() {
           Stored Excel validation warnings: {data.excel_warning_count} across {data.excel_warning_rows} rows.
         </p>
       </Card>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Matching</h2>
         <p className="mt-3 text-sm">
           Strong {data.matching.strong}. Suggested {data.matching.suggested}. Confirmed {data.matching.confirmed}. Conflict {data.matching.conflict}. Unmatched {data.matching.unmatched}.

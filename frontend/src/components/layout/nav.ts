@@ -38,9 +38,9 @@ export const NAV: { section: string; items: NavItem[] }[] = [
 
 export const SYNTHETIC_NAV: { section: string; items: NavItem[] }[] = [
   {
-    section: "Synthetic Sales Environment",
+    section: "Sales OS",
     items: [
-      { to: "/synthetic", label: "Today", icon: "today", end: true },
+      { to: "/", label: "Today", icon: "today", end: true },
       { to: "/synthetic/activity", label: "Activity", icon: "activity" },
       { to: "/synthetic/opportunities", label: "Opportunities", icon: "opportunities" },
       { to: "/synthetic/customers", label: "Customers", icon: "customers" },
@@ -67,9 +67,14 @@ export const LIVE_NAV: { section: string; items: NavItem[] }[] = [
 export type EnvironmentId = "helios" | "synthetic" | "live";
 
 export function environmentFromPath(pathname: string): EnvironmentId {
-  if (pathname === "/synthetic" || pathname.startsWith("/synthetic/") || pathname === "/synthetic-timeline") {
+  if (pathname === "/live" || pathname.startsWith("/live/")) return "live";
+  if (
+    pathname === "/" ||
+    pathname === "/synthetic" ||
+    pathname.startsWith("/synthetic/") ||
+    pathname === "/synthetic-timeline"
+  ) {
     return "synthetic";
   }
-  if (pathname === "/live" || pathname.startsWith("/live/")) return "live";
   return "helios";
 }

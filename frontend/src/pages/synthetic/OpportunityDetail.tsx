@@ -99,7 +99,7 @@ export function SyntheticOpportunityDetailPage() {
         </div>
       ) : null}
       {error ? <div className="mt-3"><ErrorNote message={error} /></div> : null}
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Synthetic HubSpot</h2>
           {data.hubspot ? (
@@ -136,7 +136,7 @@ export function SyntheticOpportunityDetailPage() {
           )}
         </Card>
       </div>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Recommended actions</h2>
         <p className="mt-1 text-sm text-muted">Today shows the short prioritised list. Further actions for this opportunity stay here.</p>
         {(data.recommended_actions || []).length ? (
@@ -181,7 +181,7 @@ export function SyntheticOpportunityDetailPage() {
           <p className="mt-3 text-sm text-muted">No recommended action is stored for this opportunity.</p>
         )}
       </Card>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Monitoring findings</h2>
         <FindingList
           findings={data.findings || []}
@@ -189,7 +189,7 @@ export function SyntheticOpportunityDetailPage() {
           showResolved
         />
       </Card>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Differences that need review</h2>
         {data.discrepancies.length ? (
           <ul className="mt-3 space-y-4">
@@ -210,7 +210,7 @@ export function SyntheticOpportunityDetailPage() {
           <p className="mt-3 text-sm text-muted">No open discrepancy is stored for this opportunity.</p>
         )}
       </Card>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Historical changes</h2>
           {data.history.length || data.changes.length ? (
@@ -242,7 +242,7 @@ export function SyntheticOpportunityDetailPage() {
           )}
         </Card>
       </div>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">What needs review and why</h2>
         {data.recommendations.length ? (
           <ul className="mt-3 space-y-3 text-sm">

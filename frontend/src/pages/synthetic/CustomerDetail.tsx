@@ -29,7 +29,7 @@ export function SyntheticCustomerDetailPage() {
       <p className="mt-2 text-sm text-muted">
         {data.customer.excel_only ? "Excel-only company." : "Synthetic HubSpot company."} Coverage: {data.customer.coverage}.
       </p>
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Contacts</h2>
           {data.contacts.length ? (
@@ -62,7 +62,7 @@ export function SyntheticCustomerDetailPage() {
           )}
         </Card>
       </div>
-      <Card className="mt-4">
+      <Card className="mt-5">
         <h2 className="text-sm font-semibold">Relevant activity</h2>
         {data.activity.length ? (
           <ul className="mt-3 space-y-2 text-sm">

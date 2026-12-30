@@ -83,7 +83,7 @@ export function Button({
     <button
       {...props}
       className={cn(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         styles[variant],
         className,
@@ -93,7 +93,7 @@ export function Button({
 }
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cn("rounded-xl border border-line bg-white p-4 shadow-card", className)}>{children}</section>;
+  return <section className={cn("rounded-2xl border border-line bg-white p-5 shadow-card", className)}>{children}</section>;
 }
 
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
@@ -101,7 +101,7 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cn(
-        "h-9 w-full rounded-md border border-line bg-white px-3 text-sm text-ink shadow-sm",
+        "h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink shadow-sm",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         props.className,
       )}
@@ -114,7 +114,7 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
     <select
       {...props}
       className={cn(
-        "h-9 rounded-md border border-line bg-white px-2 text-sm text-ink shadow-sm",
+        "h-10 rounded-lg border border-line bg-white px-2.5 text-sm text-ink shadow-sm",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         props.className,
       )}
@@ -139,8 +139,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description ? <p className="mt-1 max-w-3xl text-sm text-muted">{description}</p> : null}
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+        {description ? <p className="mt-1.5 max-w-3xl text-sm leading-6 text-muted">{description}</p> : null}
       </div>
       {actions}
     </div>
