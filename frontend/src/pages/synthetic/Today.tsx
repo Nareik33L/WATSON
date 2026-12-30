@@ -78,12 +78,14 @@ export function SyntheticTodayPage() {
                       <span className="font-medium">{item.what_to_do}</span>
                     </div>
                     {item.edited && item.original_text ? <p className="mt-1 text-xs text-muted">Original recommendation: {item.original_text}</p> : null}
+                    {item.reconsideration_note ? <p className="mt-1 text-xs text-muted">{item.reconsideration_note}</p> : null}
                     <p className="mt-2">
                       <Link to={`/synthetic/opportunities/${encodeURIComponent(item.opportunity_ref)}`} className="font-medium text-accent hover:underline">
                         {item.customer_name} · {item.opportunity_name}
                       </Link>
                     </p>
                     <p className="mt-1">Why now: {item.why_now}</p>
+                    {item.facts ? <p className="mt-1">Facts: {item.facts}</p> : null}
                     <p className="mt-1">Evidence: {item.evidence}</p>
                     <p className="mt-1">Next step: {item.next_step}</p>
                     {item.interpretation ? <p className="mt-1">Interpretation: {item.interpretation}</p> : null}

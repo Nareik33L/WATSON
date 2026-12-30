@@ -135,6 +135,7 @@ export interface SyntheticTodayAction {
   status?: string;
   facts?: string;
   interpretation?: string;
+  reconsideration_note?: string;
   ai_rewritten?: boolean;
   issue?: string;
 }

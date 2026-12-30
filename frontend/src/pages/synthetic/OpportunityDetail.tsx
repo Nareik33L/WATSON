@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { FindingList } from "@/components/synthetic/FindingList";
 import { FactBlock, SyntheticPage } from "@/components/synthetic/SyntheticChrome";
-import { Button, Card, ErrorNote, Loading, Notice, Pill } from "@/components/ui";
+import { Button, Card, ErrorNote, Input, Loading, Notice, Pill } from "@/components/ui";
 import { sendJson } from "@/lib/api";
 import { formatDate, formatWhen } from "@/lib/format";
 import {
@@ -39,6 +39,8 @@ export function SyntheticOpportunityDetailPage() {
   const api = useApi<DetailPayload>(id ? `/api/synthetic/opportunities/${encodeURIComponent(decodeURIComponent(id))}` : null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState("");
+  const [draft, setDraft] = useState("");
   if (api.loading && !api.data) return <Loading label="Loading the synthetic opportunity…" />;
   if (api.error || !api.data) return <ErrorNote message={api.error ?? "That synthetic opportunity is not in the loaded portfolio."} onRetry={api.reload} />;
   const data = api.data;
@@ -57,15 +59,17 @@ export function SyntheticOpportunityDetailPage() {
     }
   }
 
-  async function decideAction(item: SyntheticTodayAction, decision: string) {
+  async function decideAction(item: SyntheticTodayAction, decision: string, editedText = "") {
     if (!item.recommendation_id) return;
     setBusy(item.recommendation_id);
     setError("");
     try {
       await sendJson(`/api/synthetic/today/actions/${item.recommendation_id}/decision`, "POST", {
         decision,
+        edited_text: editedText,
         defer_days: 7,
       });
+      setEditing("");
       api.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The decision could not be saved.");
@@ -141,15 +145,35 @@ export function SyntheticOpportunityDetailPage() {
               <li key={item.recommendation_id || item.id} className="rounded-lg border border-line p-3 text-sm">
                 <div className="font-medium">{item.what_to_do}</div>
                 {item.edited && item.original_text ? <p className="mt-1 text-xs text-muted">Original recommendation: {item.original_text}</p> : null}
+                {item.reconsideration_note ? <p className="mt-1 text-xs text-muted">{item.reconsideration_note}</p> : null}
                 <p className="mt-1">Why now: {item.why_now}</p>
+                {item.facts ? <p className="mt-1">Facts: {item.facts}</p> : null}
                 <p className="mt-1">Evidence: {item.evidence}</p>
                 <p className="mt-1">Next step: {item.next_step}</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "accept")}>Accept</Button>
-                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "complete")}>Mark complete</Button>
-                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "reject")}>Reject</Button>
-                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "defer")}>Defer 7 days</Button>
-                </div>
+                {item.interpretation ? <p className="mt-1">Interpretation: {item.interpretation}</p> : null}
+                {editing === item.recommendation_id ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Input value={draft} onChange={(event) => setDraft(event.target.value)} aria-label="Edited recommendation" />
+                    <Button variant="primary" disabled={busy === item.recommendation_id} onClick={() => void decideAction(item, "edit", draft)}>Save edit</Button>
+                    <Button onClick={() => setEditing("")}>Cancel</Button>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "accept")}>Accept</Button>
+                    <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "complete")}>Mark complete</Button>
+                    <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "reject")}>Reject</Button>
+                    <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "defer")}>Defer 7 days</Button>
+                    <Button
+                      disabled={!item.recommendation_id || Boolean(busy)}
+                      onClick={() => {
+                        setEditing(item.recommendation_id || "");
+                        setDraft(item.what_to_do);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

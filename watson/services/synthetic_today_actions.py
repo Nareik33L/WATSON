@@ -27,12 +27,15 @@ FOLLOW_UP_KINDS = frozenset(
         "overdue_task",
         "incomplete_task",
         "spreadsheet_not_engagement",
+        "missed_promised_follow_up",
+        "implied_follow_up",
+        "explicit_commitment",
     }
 )
-OVERDUE_KINDS = frozenset({"overdue_follow_up", "overdue_task"})
+OVERDUE_KINDS = frozenset({"overdue_follow_up", "overdue_task", "missed_promised_follow_up"})
 STALE_KINDS = frozenset({"stale_engagement", "declining_momentum"})
 ATTENTION_KINDS = frozenset({"no_customer_engagement", "no_next_action", "close_date_approaching"})
-URGENT_KINDS = frozenset({"pricing_request", "objection", "competitor", "close_date_past"})
+URGENT_KINDS = frozenset({"pricing_request", "objection", "competitor", "close_date_past", "unanswered_question"})
 MATCH_KINDS = frozenset({"hubspot_only", "excel_only"})
 MATERIAL_FIELDS = frozenset({"deal_value", "value", "stage", "close_date", "closed_status"})
 OFF_TODAY_KINDS = frozenset(
@@ -42,6 +45,11 @@ OFF_TODAY_KINDS = frozenset(
         "discrepancy_resolved",
         "incomplete_task",
         "spreadsheet_not_engagement",
+        "booked_meeting_not_engagement",
+        "buying_signal",
+        "conversation_blocker",
+        "explicit_commitment",
+        "implied_follow_up",
     }
 )
 GROUP_ORDER = ("overdue", "do_today", "needs_decision")
@@ -78,8 +86,14 @@ def assemble_today_actions(session: Session) -> dict:
         if follow_up:
             actions.append(_follow_up_action(opportunity, follow_up, rows + approaching))
         urgent = [row for row in rows if row["kind"] in URGENT_KINDS]
+        conversation = [
+            row
+            for row in rows
+            if row["kind"] in {"explicit_commitment", "buying_signal", "conversation_blocker", "booked_meeting_not_engagement"}
+        ]
         for row in urgent:
-            actions.append(_urgent_action(opportunity, row))
+            related = [item for item in conversation if item["opportunity_ref"] == row["opportunity_ref"]]
+            actions.append(_urgent_action(opportunity, row, related))
         attention = [
             row
             for row in rows
@@ -261,7 +275,7 @@ def _follow_up_findings(rows: list[dict]) -> list[dict]:
         for row in rows
         if row["kind"] in FOLLOW_UP_KINDS
         and (
-            row["kind"] not in {"incomplete_task", "spreadsheet_not_engagement"}
+            row["kind"] not in {"incomplete_task", "spreadsheet_not_engagement", "explicit_commitment", "implied_follow_up"}
             or overdue
             or stale
         )
@@ -357,7 +371,8 @@ def _follow_up_action(opportunity: dict, findings: list[dict], all_rows: list[di
         what = f"Contact {company} about {name}."
         group = "do_today"
         priority = 3
-    why = _join_unique(row["what_happened"] for row in findings if row["kind"] != "spreadsheet_not_engagement")
+    why_rows = [row for row in findings if row["kind"] in OVERDUE_KINDS or row["kind"] in STALE_KINDS]
+    why = _join_unique(row["what_happened"] for row in (why_rows or findings) if row["kind"] != "spreadsheet_not_engagement")
     evidence_rows = findings + [row for row in all_rows if row["kind"] == "spreadsheet_not_engagement" and row not in findings]
     ordered = sorted(findings, key=lambda row: 0 if row["kind"] in OVERDUE_KINDS else 1)
     next_step = _first_action(ordered, "Contact the customer and complete or reschedule the outstanding follow-up.")
@@ -376,7 +391,7 @@ def _follow_up_action(opportunity: dict, findings: list[dict], all_rows: list[di
     )
 
 
-def _urgent_action(opportunity: dict, finding: dict) -> dict:
+def _urgent_action(opportunity: dict, finding: dict, related: list[dict] | None = None) -> dict:
     company = opportunity["company_name"]
     name = opportunity["name"]
     titles = {
@@ -384,15 +399,18 @@ def _urgent_action(opportunity: dict, finding: dict) -> dict:
         "objection": f"Resolve the outstanding customer condition on {company} {name}.",
         "competitor": f"Confirm decision criteria with {company} on {name}.",
         "close_date_past": f"Clarify the close date for {company} {name}.",
+        "unanswered_question": f"Answer the stored customer question from {company} on {name}.",
     }
+    evidence = [finding, *(related or [])]
+    why = finding["what_happened"]
     return _action(
         opportunity,
         issue=finding["kind"],
         group="do_today",
         priority=2,
         what_to_do=titles.get(finding["kind"], finding["action"]),
-        why_now=finding["what_happened"],
-        findings=[finding],
+        why_now=why,
+        findings=evidence,
         next_step=finding["action"],
         due_date=opportunity["close_date"],
     )
@@ -521,8 +539,10 @@ def _action(
     due_date: str,
     extra_evidence: str = "",
 ) -> dict:
-    evidence = _join_unique(
-        [_readable_evidence(extra_evidence), *(_readable_evidence(row["evidence"]) for row in findings if row.get("evidence"))]
+    evidence = _join_sentences(
+        part
+        for value in [_readable_evidence(extra_evidence), *(_readable_evidence(row["evidence"]) for row in findings if row.get("evidence"))]
+        for part in _split_evidence(value)
     )
     evidence_ids = ",".join(dict.fromkeys(part for row in findings for part in (row.get("evidence_ids") or "").split(",") if part))
     return {
@@ -537,7 +557,14 @@ def _action(
         "opportunity_ref": opportunity["link_ref"],
         "opportunity_id": opportunity["id"],
         "why_now": why_now,
-        "evidence": evidence or why_now,
+        "facts": _join_sentences(
+            part
+            for row in findings
+            for part in _split_evidence(row.get("facts") or row.get("what_happened") or "")
+        )
+        or why_now,
+        "interpretation": _join_unique(row.get("possible_explanations") or "" for row in findings),
+        "evidence": _join_sentences(_split_evidence(evidence)) or why_now,
         "evidence_ids": evidence_ids,
         "next_step": next_step,
         "finding_ids": [row["id"] for row in findings],
@@ -635,6 +662,9 @@ def _readable_evidence(value: str) -> str:
 def _readable_finding_text(value: str) -> str:
     text = value or ""
     replacements = {
+        "HubSpot and Excel differ on excel_only": "The Excel row has no matched HubSpot deal",
+        "HubSpot and Excel differ on hubspot_only": "The HubSpot deal has no matched Excel row",
+        "HubSpot and Excel differ on match_unconfirmed": "The suggested match is unconfirmed",
         "differ on excel_only": "is present in Excel and has no matched HubSpot deal",
         "differ on hubspot_only": "is present in HubSpot and has no matched Excel row",
         "differ on match_unconfirmed": "has an unconfirmed suggested match",
@@ -647,6 +677,14 @@ def _readable_finding_text(value: str) -> str:
     return text
 
 
+def _split_evidence(value: str) -> list[str]:
+    text = (value or "").strip()
+    if not text:
+        return []
+    parts = [part.strip(" .") for part in text.replace(";", ".").split(".")]
+    return [part for part in parts if part]
+
+
 def _join_unique(parts) -> str:
     seen = []
     for part in parts:
@@ -654,6 +692,15 @@ def _join_unique(parts) -> str:
         if text and text not in seen:
             seen.append(text)
     return " ".join(seen)
+
+
+def _join_sentences(parts) -> str:
+    seen = []
+    for part in parts:
+        text = (part or "").strip().rstrip(".")
+        if text and text not in seen:
+            seen.append(text)
+    return ". ".join(seen) + ("." if seen else "")
 
 
 def _norm(value: str) -> str:

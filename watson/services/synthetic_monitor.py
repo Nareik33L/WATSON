@@ -149,6 +149,9 @@ def _draft_findings(session: Session, as_of: date) -> list[dict]:
     drafts.extend(_task_findings(activities, snapshots, as_of))
     drafts.extend(_follow_up_findings(extracts, snapshots, session, as_of))
     drafts.extend(_source_findings(session, snapshots, extracts, as_of))
+    from watson.services.synthetic_conversation import conversation_findings
+
+    drafts.extend(conversation_findings(session, snapshots, activities, as_of))
     return drafts
 
 

@@ -45,7 +45,7 @@ def refine_today_list(session: Session, settings: Settings, assembled: dict) -> 
         row = stored[action["identity_key"]]
         if not _is_visible(session, row, synthetic_date):
             continue
-        visible.append(_present(action, row))
+        visible.append(_present(action, row, session))
     shortlist = [row for row in visible if not _background_match(row)]
     ai = _maybe_refine_with_model(session, settings, shortlist, synthetic_date)
     actions = ai["actions"][:AI_LIMIT]
@@ -87,7 +87,7 @@ def visible_today_actions(session: Session, assembled: dict) -> list[dict]:
         row = stored[action["identity_key"]]
         if not _is_visible(session, row, synthetic_date):
             continue
-        visible.append(_present(action, row))
+        visible.append(_present(action, row, session))
     return [row for row in visible if not _background_match(row)]
 
 
@@ -124,6 +124,8 @@ def decide_today_action(
     )
     if decision == "complete":
         row.status = "completed"
+        if not reason.strip():
+            recorded.reason = "Explicitly confirmed by the user. This is not evidenced customer work."
     if decision == "defer":
         timeline = read_synthetic_timeline(session)
         days = defer_days if defer_days > 0 else 7
@@ -146,6 +148,7 @@ def decide_today_action(
             "This decision is stored locally. It does not mean the customer was contacted "
             "or that HubSpot or Excel was changed."
         ),
+        "confirmed": decision == "complete",
     }
 
 
@@ -207,8 +210,10 @@ def _sync_recommendations(session: Session, candidates: list[dict]) -> dict[str,
                 data_origin=SYNTHETIC_DATA_ORIGIN,
             )
         elif row.circumstances_hash != action["circumstances_hash"]:
+            edited = row.current_text != row.original_text
+            kept = row.current_text
             row.original_text = action["what_to_do"]
-            row.current_text = action["what_to_do"]
+            row.current_text = kept if edited else action["what_to_do"]
             row.circumstances = "|".join(f"{name}={action['circumstances'][name]}" for name in sorted(action["circumstances"]))
             row.circumstances_hash = action["circumstances_hash"]
             row.evidence_ids = action.get("evidence_ids") or ""
@@ -247,8 +252,20 @@ def _is_visible(session: Session, row: Recommendation, synthetic_date: date) -> 
     return True
 
 
-def _present(action: dict, row: Recommendation) -> dict:
+def _present(action: dict, row: Recommendation, session: Session | None = None) -> dict:
     edited = row.current_text != row.original_text
+    note = ""
+    if session is not None:
+        latest = _latest_decision(session, row)
+        if latest and latest.decision in {"reject", "complete", "accept", "action"} and latest.circumstances_hash != row.circumstances_hash:
+            note = (
+                f"This was previously {latest.decision}ed. It is shown again because the stored evidence or circumstances changed."
+            )
+        elif latest and latest.decision == "defer":
+            note = "This deferred action is shown again because the synthetic date reached the reconsideration date."
+    interpretation = action.get("interpretation") or ""
+    if interpretation and not interpretation.lower().startswith("inference"):
+        interpretation = f"Inference: {interpretation}"
     return {
         **action,
         "recommendation_id": row.id,
@@ -256,8 +273,9 @@ def _present(action: dict, row: Recommendation) -> dict:
         "original_text": row.original_text,
         "edited": edited,
         "status": row.status,
-        "facts": action["why_now"],
-        "interpretation": "",
+        "facts": action.get("facts") or action["why_now"],
+        "interpretation": interpretation,
+        "reconsideration_note": note,
         "ai_rewritten": False,
     }
 
@@ -403,13 +421,14 @@ def _apply_stored_choice(actions: list[dict], stored: list[dict]) -> list[dict]:
         if action_id not in by_id or action_id in seen:
             continue
         base = dict(by_id[action_id])
+        rewritten = _validated_rewrite(base, item, actions)
         if not base.get("edited"):
-            base["what_to_do"] = str(item.get("what_to_do") or base["what_to_do"]).strip() or base["what_to_do"]
-            base["why_now"] = str(item.get("why_now") or base["why_now"]).strip() or base["why_now"]
-            base["next_step"] = str(item.get("next_step") or base["next_step"]).strip() or base["next_step"]
-        base["interpretation"] = str(item.get("interpretation") or "").strip()
+            base["what_to_do"] = rewritten["what_to_do"]
+            base["why_now"] = rewritten["why_now"]
+            base["next_step"] = rewritten["next_step"]
+        base["interpretation"] = rewritten["interpretation"] or base.get("interpretation") or ""
         base["ai_rewritten"] = (not base.get("edited")) and (
-            base["what_to_do"] != by_id[action_id]["what_to_do"] or bool(base["interpretation"])
+            base["what_to_do"] != by_id[action_id]["what_to_do"] or bool(rewritten["interpretation"])
         )
         refined.append(base)
         seen.add(action_id)
@@ -429,14 +448,19 @@ def _prompt(actions: list[dict], synthetic_date: date) -> str:
                 "customer_name": row["customer_name"],
                 "opportunity_name": row["opportunity_name"],
                 "why_now": _clip(row.get("why_now") or "", 110),
+                "facts": _clip(row.get("facts") or "", 110),
+                "interpretation": _clip(row.get("interpretation") or "", 90),
                 "evidence": _clip(row.get("evidence") or "", 90),
                 "evidence_ids": row.get("evidence_ids") or "",
                 "next_step": _clip(row.get("next_step") or "", 90),
+                "finding_kinds": row.get("finding_kinds") or [],
             }
         )
     return (
         "You refine a sales to-do list. Use only the supplied actions and evidence. "
-        "Do not invent an email, call, meeting, commitment, or spreadsheet value. "
+        "Do not invent an email, call, meeting, commitment, or customer intention. "
+        "Distinguish facts from inference. An implied follow-up is not an explicit commitment. "
+        "A booked meeting, internal note, or Excel edit is not customer engagement. "
         "Do not add an action id that is not in the list. "
         "Return JSON only: {\"actions\":[{\"id\":\"...\",\"what_to_do\":\"...\",\"why_now\":\"...\",\"next_step\":\"...\",\"interpretation\":\"...\"}]}. "
         f"Synthetic date: {synthetic_date.isoformat()}. "
@@ -471,23 +495,11 @@ def _apply_model_choice(actions: list[dict], parsed: dict) -> list[dict]:
         if action_id not in by_id or action_id in seen:
             continue
         base = dict(by_id[action_id])
-        rewritten = {
-            "what_to_do": str(item.get("what_to_do") or base["what_to_do"]).strip() or base["what_to_do"],
-            "why_now": str(item.get("why_now") or base["why_now"]).strip() or base["why_now"],
-            "next_step": str(item.get("next_step") or base["next_step"]).strip() or base["next_step"],
-            "interpretation": str(item.get("interpretation") or "").strip(),
-        }
-        blob = " ".join(rewritten.values())
-        invented = [token for token in _EVIDENCE_TOKEN.findall(blob) if token not in allowed_tokens]
-        if invented:
-            rewritten = {
-                "what_to_do": base["what_to_do"],
-                "why_now": base["why_now"],
-                "next_step": base["next_step"],
-                "interpretation": "",
-            }
+        rewritten = _validated_rewrite(base, item, actions, allowed_tokens)
+        if not rewritten["interpretation"]:
+            rewritten["interpretation"] = base.get("interpretation") or ""
         base.update(rewritten)
-        base["ai_rewritten"] = rewritten["what_to_do"] != by_id[action_id]["what_to_do"] or bool(rewritten["interpretation"])
+        base["ai_rewritten"] = rewritten["what_to_do"] != by_id[action_id]["what_to_do"] or bool(item.get("interpretation"))
         refined.append(base)
         seen.add(action_id)
         if len(refined) >= AI_LIMIT:
@@ -513,6 +525,57 @@ def _latest_decision(session: Session, row: Recommendation) -> RecommendationDec
         )
         .order_by(RecommendationDecision.decided_at.desc())
     ).first()
+
+
+def _validated_rewrite(base: dict, item: dict, actions: list[dict], allowed_tokens: set[str] | None = None) -> dict:
+    rewritten = {
+        "what_to_do": str(item.get("what_to_do") or base["what_to_do"]).strip() or base["what_to_do"],
+        "why_now": str(item.get("why_now") or base["why_now"]).strip() or base["why_now"],
+        "next_step": str(item.get("next_step") or base["next_step"]).strip() or base["next_step"],
+        "interpretation": str(item.get("interpretation") or "").strip(),
+    }
+    tokens = allowed_tokens
+    if tokens is None:
+        tokens = set()
+        for row in actions:
+            tokens.update(_EVIDENCE_TOKEN.findall(" ".join([row.get("evidence") or "", row.get("evidence_ids") or "", row.get("why_now") or ""])))
+    blob = " ".join(rewritten.values())
+    invented = [token for token in _EVIDENCE_TOKEN.findall(blob) if token not in tokens]
+    if invented:
+        return {
+            "what_to_do": base["what_to_do"],
+            "why_now": base["why_now"],
+            "next_step": base["next_step"],
+            "interpretation": "",
+        }
+    for field in ("what_to_do", "why_now", "next_step", "interpretation"):
+        if "…" in rewritten[field] or "..." in rewritten[field]:
+            rewritten[field] = base[field] if field != "interpretation" else ""
+    for field in ("what_to_do", "why_now", "next_step"):
+        if rewritten[field] != base[field] and any(
+            rewritten[field] == (row.get(field) or "") and row["id"] != base["id"] for row in actions
+        ):
+            rewritten[field] = base[field]
+        if field != "what_to_do" and rewritten[field] != base[field] and not _shares_action_terms(base, rewritten[field]):
+            rewritten[field] = base[field]
+    return rewritten
+
+
+def _shares_action_terms(base: dict, text: str) -> bool:
+    source = " ".join(
+        [
+            base.get("what_to_do") or "",
+            base.get("why_now") or "",
+            base.get("next_step") or "",
+            base.get("customer_name") or "",
+            base.get("opportunity_name") or "",
+            base.get("evidence") or "",
+        ]
+    ).lower()
+    words = [word for word in re.findall(r"[a-z0-9]{4,}", text.lower()) if word not in {"this", "that", "with", "from", "have", "been"}]
+    if not words:
+        return False
+    return any(word in source for word in words)
 
 
 def _json_object(raw: str) -> dict:
