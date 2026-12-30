@@ -18,6 +18,7 @@ from watson.services.disk_encryption import verify_data_volume
 from watson.services.file_protection import current_umask_safe, protect_data_files
 from watson.services.hubspot.ingest import startup_catch_up
 from watson.services.sync_worker import ensure_foundation
+from watson.services.synthetic import ensure_synthetic_environment
 from watson.tenant import LIVE_ORG_ID, current_organisation_id
 
 log = logging.getLogger("watson.db")
@@ -33,6 +34,7 @@ def create_app(settings: Settings) -> FastAPI:
         created = seed_demo(session)
         ensure_foundation(session, current_organisation_id())
         ensure_foundation(session, LIVE_ORG_ID)
+        ensure_synthetic_environment(session)
         session.commit()
     protection = protect_data_files(settings.database_path)
     encryption = verify_data_volume(settings.database_path)

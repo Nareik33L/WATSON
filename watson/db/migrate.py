@@ -56,8 +56,61 @@ def migrate(engine: Engine) -> None:
             _add_column(connection, "opportunity_snapshot_history", "owner_status", "TEXT DEFAULT ''")
             _record(connection, "004_hubspot_stage_owner")
             log.info("Migration 004_hubspot_stage_owner applied")
+        if "005_synthetic_isolation" not in applied:
+            log.info("Applying migration 005_synthetic_isolation")
+            Base.metadata.create_all(connection)
+            _record(connection, "005_synthetic_isolation")
+            log.info("Migration 005_synthetic_isolation applied")
+        if "006_synthetic_excel_extract" not in applied:
+            log.info("Applying migration 006_synthetic_excel_extract")
+            Base.metadata.create_all(connection)
+            _record(connection, "006_synthetic_excel_extract")
+            log.info("Migration 006_synthetic_excel_extract applied")
+        if "007_synthetic_matching" not in applied:
+            log.info("Applying migration 007_synthetic_matching")
+            Base.metadata.create_all(connection)
+            _record(connection, "007_synthetic_matching")
+            log.info("Migration 007_synthetic_matching applied")
+        if "008_synthetic_discrepancy_evidence" not in applied:
+            log.info("Applying migration 008_synthetic_discrepancy_evidence")
+            Base.metadata.create_all(connection)
+            _add_column(connection, "synthetic_discrepancies", "why_it_matters", "TEXT DEFAULT ''")
+            _add_column(connection, "synthetic_discrepancies", "supporting_evidence", "TEXT DEFAULT ''")
+            _record(connection, "008_synthetic_discrepancy_evidence")
+            log.info("Migration 008_synthetic_discrepancy_evidence applied")
+        if "009_synthetic_monitoring" not in applied:
+            log.info("Applying migration 009_synthetic_monitoring")
+            Base.metadata.create_all(connection)
+            for column, definition in (
+                ("identity_key", "TEXT DEFAULT ''"),
+                ("category", "TEXT DEFAULT 'warning'"),
+                ("opportunity_name", "TEXT DEFAULT ''"),
+                ("what_happened", "TEXT DEFAULT ''"),
+                ("why_it_matters", "TEXT DEFAULT ''"),
+                ("evidence", "TEXT DEFAULT ''"),
+                ("evidence_ids", "TEXT DEFAULT ''"),
+                ("action", "TEXT DEFAULT ''"),
+                ("consequence", "TEXT DEFAULT ''"),
+                ("facts", "TEXT DEFAULT ''"),
+                ("possible_explanations", "TEXT DEFAULT ''"),
+                ("circumstances_hash", "TEXT DEFAULT ''"),
+                ("surface", "INTEGER DEFAULT 1"),
+                ("first_seen_date", "TEXT DEFAULT ''"),
+                ("last_seen_date", "TEXT DEFAULT ''"),
+                ("resolved_date", "TEXT DEFAULT ''"),
+                ("data_origin", "TEXT DEFAULT 'synthetic'"),
+                ("updated_at", "TEXT"),
+            ):
+                _add_column(connection, "monitor_findings", column, definition)
+            _record(connection, "009_synthetic_monitoring")
+            log.info("Migration 009_synthetic_monitoring applied")
+        if "010_local_ai_cache" not in applied:
+            log.info("Applying migration 010_local_ai_cache")
+            Base.metadata.create_all(connection)
+            _record(connection, "010_local_ai_cache")
+            log.info("Migration 010_local_ai_cache applied")
         else:
-            log.info("Migrations current at 004_hubspot_stage_owner")
+            log.info("Migrations current at 010_local_ai_cache")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

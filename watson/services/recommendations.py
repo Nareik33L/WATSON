@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from watson.db.models import Recommendation, RecommendationDecision
 from watson.services.audit import new_id
+from watson.services.isolation import assert_data_origin, assert_known_organisation
 
 _SUPPRESSING = frozenset({"accept", "action", "reject"})
 
@@ -55,6 +56,8 @@ def record_recommendation(
     kind: str = "recommendation",
     data_origin: str = "live",
 ) -> Recommendation:
+    assert_known_organisation(organisation_id)
+    assert_data_origin(organisation_id, data_origin)
     now = datetime.now(timezone.utc)
     key = identity_key(organisation_id, opportunity_ref, action_key, basis_key, evidence_ids)
     digest = circumstances_hash(circumstances)

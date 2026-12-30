@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from watson.db.models import OpportunitySnapshot, OpportunitySnapshotHistory
 from watson.services.audit import new_id
+from watson.services.isolation import assert_context_write
 
 MONITORED_FIELDS = (
     "stage",
@@ -45,6 +46,7 @@ def upsert_opportunity_snapshot(
     fields: dict,
     trigger_event_id: str = "",
 ) -> tuple[OpportunitySnapshot, bool]:
+    assert_context_write(organisation_id, source_system)
     now = datetime.now(timezone.utc)
     current = session.scalars(
         select(OpportunitySnapshot).where(

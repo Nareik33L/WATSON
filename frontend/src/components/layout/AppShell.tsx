@@ -1,13 +1,22 @@
 import { Menu } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { environmentFromPath, type EnvironmentId } from "@/components/layout/nav";
 import { useApi } from "@/lib/useApi";
 import type { Meta } from "@/lib/types";
 
 interface WorkspaceValue {
   meta: Meta | null;
   reloadMeta: () => void;
+}
+
+interface SyntheticMeta {
+  loaded: boolean;
+  current_date: string;
+  workbook_version: string;
+  workbook_label: string;
+  disclaimer: string;
 }
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
@@ -19,6 +28,18 @@ export function useWorkspace(): WorkspaceValue {
 }
 
 const TITLES: [string, string][] = [
+  ["/synthetic/opportunities/", "Synthetic opportunity"],
+  ["/synthetic/customers/", "Synthetic customer"],
+  ["/synthetic/activity", "Synthetic activity"],
+  ["/synthetic/opportunities", "Synthetic opportunities"],
+  ["/synthetic/customers", "Synthetic customers"],
+  ["/synthetic/insights", "Synthetic insights"],
+  ["/synthetic/crm-updates", "Synthetic CRM updates"],
+  ["/synthetic/status", "Synthetic system status"],
+  ["/synthetic/timeline", "Synthetic timeline"],
+  ["/synthetic-timeline", "Synthetic timeline"],
+  ["/synthetic", "Synthetic today"],
+  ["/live", "Live environment"],
   ["/deals/", "Opportunity"],
   ["/customers/", "Customer"],
   ["/briefing", "Daily Briefing"],
@@ -41,9 +62,18 @@ function pageTitle(pathname: string): string {
   return match?.[1] ?? "Command Centre";
 }
 
+const ENVIRONMENTS: { id: EnvironmentId; label: string; path: string }[] = [
+  { id: "helios", label: "Helios Demo", path: "/" },
+  { id: "synthetic", label: "Synthetic Sales Environment", path: "/synthetic" },
+  { id: "live", label: "Live", path: "/live" },
+];
+
 export function AppShell() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const environment = environmentFromPath(location.pathname);
   const metaApi = useApi<Meta>("/api/meta");
+  const syntheticApi = useApi<SyntheticMeta>(environment === "synthetic" ? "/api/synthetic/meta" : null);
   const [open, setOpen] = useState(false);
   const workspace = useMemo<WorkspaceValue>(
     () => ({ meta: metaApi.data, reloadMeta: metaApi.reload }),
@@ -55,8 +85,25 @@ export function AppShell() {
   }, [location.pathname]);
 
   useEffect(() => {
+    function refresh() {
+      syntheticApi.reload();
+    }
+    window.addEventListener("synthetic-refresh", refresh);
+    return () => window.removeEventListener("synthetic-refresh", refresh);
+  }, [syntheticApi.reload]);
+
+  useEffect(() => {
     document.title = `${pageTitle(location.pathname)} · Command Centre`;
   }, [location.pathname]);
+
+  const banner =
+    environment === "synthetic"
+      ? syntheticApi.data?.disclaimer ??
+        "Synthetic Sales Environment. Fictional HubSpot and Excel records only. Helios and live HubSpot data are not shown here."
+      : environment === "live"
+        ? "Live environment. Live HubSpot context stays hidden unless every existing security gate passes."
+        : metaApi.data?.disclaimer ??
+          "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running.";
 
   return (
     <WorkspaceContext.Provider value={workspace}>
@@ -84,11 +131,46 @@ export function AppShell() {
               <Menu className="h-5 w-5" />
             </button>
             <div className="text-sm font-medium text-ink">{pageTitle(location.pathname)}</div>
-            <div className="ml-auto hidden text-sm text-muted sm:block">{metaApi.data?.user.name ?? "Alex Harrington"}</div>
+            <label className="ml-auto flex items-center gap-2 text-sm">
+              <span className="hidden text-muted sm:inline">Environment</span>
+              <select
+                aria-label="Select environment"
+                data-testid="environment-switcher"
+                className="h-9 rounded-md border border-line bg-white px-2 text-sm"
+                value={environment}
+                onChange={(event) => {
+                  const next = ENVIRONMENTS.find((item) => item.id === event.target.value);
+                  if (next) navigate(next.path);
+                }}
+              >
+                {ENVIRONMENTS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="hidden text-sm text-muted sm:block">
+              {environment === "helios" ? metaApi.data?.user.name ?? "Alex Harrington" : environment === "synthetic" ? "Synthetic reviewer" : "Live gated"}
+            </div>
           </header>
-          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-950" data-testid="demo-banner">
-            {metaApi.data?.disclaimer ??
-              "Helios demo fixture. Outlook, Gong, HubSpot, Excel, and Calendly are not connected. No AI model is running."}
+          <div
+            className={
+              environment === "synthetic"
+                ? "border-b border-sky-200 bg-sky-50 px-4 py-2 text-[13px] text-sky-950"
+                : environment === "live"
+                  ? "border-b border-slate-300 bg-slate-100 px-4 py-2 text-[13px] text-slate-900"
+                  : "border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-950"
+            }
+            data-testid="demo-banner"
+          >
+            {banner}
+            {environment === "synthetic" && syntheticApi.data ? (
+              <span className="ml-2 font-medium">
+                Synthetic date {syntheticApi.data.current_date}. Workbook {syntheticApi.data.workbook_version || "not loaded"}
+                {syntheticApi.data.workbook_label ? ` · ${syntheticApi.data.workbook_label}` : ""}.
+              </span>
+            ) : null}
           </div>
           <main id="content" className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6">
             <Outlet />

@@ -4,7 +4,15 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from watson.api.deps import filter_params, get_db
-from watson.api.schemas import CommitmentIn, CommitmentPatch, DecisionIn, SettingsPatch
+from watson.api.schemas import (
+    CommitmentIn,
+    CommitmentPatch,
+    DecisionIn,
+    SettingsPatch,
+    SyntheticMatchDecisionIn,
+    SyntheticTimelineAdvanceIn,
+    SyntheticTodayDecisionIn,
+)
 from watson.dal.filters import PortfolioFilter
 from watson.db.models import Approval, Commitment
 from watson.errors import AppError
@@ -46,8 +54,30 @@ from watson.services.credentials import (
 )
 from watson.services.file_protection import protect_data_files
 from watson.services.hubspot.ingest import refresh_hubspot, storage_gate
+from watson.services.isolation import IsolationError
 from watson.services.live_context import live_activity, live_customers, live_opportunities, live_recommendations
 from watson.services.status import system_status
+from watson.services.synthetic_dashboard import (
+    synthetic_activity,
+    synthetic_crm_updates,
+    synthetic_customer_detail,
+    synthetic_customers,
+    synthetic_insights,
+    synthetic_monitoring,
+    synthetic_opportunities,
+    synthetic_opportunity_detail,
+    synthetic_shell,
+    synthetic_status,
+    synthetic_today,
+)
+from watson.services.synthetic_match import confirm_suggested_match, reject_suggested_match, run_synthetic_matching
+from watson.services.synthetic_monitor import run_synthetic_monitoring
+from watson.services.synthetic_timeline import (
+    advance_synthetic_demonstration,
+    read_synthetic_demonstration,
+    reset_synthetic_demonstration,
+    start_synthetic_demonstration,
+)
 from watson.services.sync import manual_refresh
 from watson.tenant import LIVE_ORG_ID, current_organisation_id
 from watson.dal import queries
@@ -58,6 +88,171 @@ router = APIRouter()
 @router.get("/health")
 def get_health(db: Session = Depends(get_db)) -> dict:
     return health(db)
+
+
+@router.get("/synthetic/timeline")
+def get_synthetic_timeline(db: Session = Depends(get_db)) -> dict:
+    return read_synthetic_demonstration(db)
+
+
+@router.post("/synthetic/timeline/start")
+def post_synthetic_timeline_start(db: Session = Depends(get_db)) -> dict:
+    return _synthetic_timeline_action(db, start_synthetic_demonstration)
+
+
+@router.post("/synthetic/timeline/advance")
+def post_synthetic_timeline_advance(body: SyntheticTimelineAdvanceIn, db: Session = Depends(get_db)) -> dict:
+    def _advance(session: Session) -> dict:
+        return advance_synthetic_demonstration(session, days=body.days, weeks=body.weeks)
+
+    return _synthetic_timeline_action(db, _advance)
+
+
+@router.post("/synthetic/timeline/reset")
+def post_synthetic_timeline_reset(db: Session = Depends(get_db)) -> dict:
+    return _synthetic_timeline_action(db, reset_synthetic_demonstration)
+
+
+def _synthetic_timeline_action(db: Session, action) -> dict:
+    try:
+        return action(db)
+    except IsolationError as exc:
+        db.rollback()
+        raise AppError(400, exc.message) from exc
+
+
+def _synthetic_read(db: Session, action):
+    try:
+        return action(db)
+    except IsolationError as exc:
+        raise AppError(404, exc.message) from exc
+
+
+@router.get("/synthetic/meta")
+def get_synthetic_meta(db: Session = Depends(get_db)) -> dict:
+    return synthetic_shell(db)
+
+
+@router.get("/synthetic/today")
+def get_synthetic_today(request: Request, db: Session = Depends(get_db)) -> dict:
+    return synthetic_today(db, request.app.state.settings)
+
+
+@router.post("/synthetic/today/retry")
+def post_synthetic_today_retry(request: Request, db: Session = Depends(get_db)) -> dict:
+    from watson.services.synthetic_today_ai import retry_today_inference
+
+    return retry_today_inference(db, request.app.state.settings)
+
+
+@router.post("/synthetic/today/actions/{recommendation_id}/decision")
+def post_synthetic_today_decision(recommendation_id: str, body: SyntheticTodayDecisionIn, db: Session = Depends(get_db)) -> dict:
+    from watson.services.synthetic_today_ai import decide_today_action
+
+    return decide_today_action(
+        db,
+        recommendation_id=recommendation_id,
+        decision=body.decision,
+        reason=body.reason,
+        edited_text=body.edited_text,
+        defer_days=body.defer_days,
+        decided_by=body.decided_by,
+    )
+
+
+@router.get("/synthetic/activity")
+def get_synthetic_activity(measure: str = "", source: str = "", db: Session = Depends(get_db)) -> dict:
+    return synthetic_activity(db, measure=measure, source=source)
+
+
+@router.get("/synthetic/opportunities")
+def get_synthetic_opportunities(
+    q: str = "",
+    stage: str = "",
+    owner: str = "",
+    match_state: str = "",
+    source: str = "",
+    scope: str = "open",
+    db: Session = Depends(get_db),
+) -> dict:
+    if scope not in {"open", "all"}:
+        raise AppError(422, "Scope must be open or all.")
+    return synthetic_opportunities(
+        db,
+        q=q,
+        stage=stage,
+        owner=owner,
+        match_state=match_state,
+        source=source,
+        scope=scope,
+    )
+
+
+@router.get("/synthetic/opportunities/{opportunity_id}")
+def get_synthetic_opportunity(opportunity_id: str, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_read(db, lambda session: synthetic_opportunity_detail(session, opportunity_id))
+
+
+@router.get("/synthetic/customers")
+def get_synthetic_customers(q: str = "", db: Session = Depends(get_db)) -> dict:
+    return synthetic_customers(db, q=q)
+
+
+@router.get("/synthetic/customers/{customer_id:path}")
+def get_synthetic_customer(customer_id: str, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_read(db, lambda session: synthetic_customer_detail(session, customer_id))
+
+
+@router.get("/synthetic/insights")
+def get_synthetic_insights(db: Session = Depends(get_db)) -> dict:
+    return synthetic_insights(db)
+
+
+@router.get("/synthetic/monitoring")
+def get_synthetic_monitoring(include_resolved: bool = False, db: Session = Depends(get_db)) -> dict:
+    return synthetic_monitoring(db, include_resolved=include_resolved)
+
+
+@router.get("/synthetic/crm-updates")
+def get_synthetic_crm_updates(db: Session = Depends(get_db)) -> dict:
+    return synthetic_crm_updates(db)
+
+
+@router.get("/synthetic/status")
+def get_synthetic_status(db: Session = Depends(get_db)) -> dict:
+    return synthetic_status(db)
+
+
+@router.post("/synthetic/matches/confirm")
+def post_synthetic_match_confirm(body: SyntheticMatchDecisionIn, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_match_decision(db, body, confirm_suggested_match)
+
+
+@router.post("/synthetic/matches/reject")
+def post_synthetic_match_reject(body: SyntheticMatchDecisionIn, db: Session = Depends(get_db)) -> dict:
+    return _synthetic_match_decision(db, body, reject_suggested_match)
+
+
+def _synthetic_match_decision(db: Session, body: SyntheticMatchDecisionIn, action) -> dict:
+    try:
+        link = action(
+            db,
+            excel_ref=body.excel_ref,
+            hubspot_ref=body.hubspot_ref,
+            decided_by=body.decided_by,
+        )
+        run_synthetic_matching(db)
+        run_synthetic_monitoring(db)
+        return {
+            "ok": True,
+            "organisation_id": link.organisation_id,
+            "excel_ref": link.excel_ref,
+            "hubspot_ref": link.hubspot_ref,
+            "match_state": link.match_state,
+        }
+    except IsolationError as exc:
+        db.rollback()
+        raise AppError(400, exc.message) from exc
 
 
 @router.get("/meta")
@@ -323,7 +518,7 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
             actor_user_id=actor_id,
             action="update",
             entity_type="setting",
-            entity_id="ollama_model",
+            entity_id="ai_model",
             detail=f"Local model set to {chosen or 'none'}. No model was downloaded.",
         )
     if body.hubspot_token is not None:
@@ -414,7 +609,11 @@ def _settings(request: Request, db: Session) -> dict:
     org_id = current_organisation_id()
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
-    payload["ollama_model"] = selected_model(db, settings)
+    chosen = selected_model(db, settings)
+    payload["ollama_model"] = chosen
+    payload["ai_model"] = chosen
+    payload["ai_provider"] = settings.ai_provider
+    payload["ai_deployment"] = settings.ai_deployment
     status = system_status(db, org_id, request.app.state.settings.database_path)
     payload["hubspot_token_stored"] = status["hubspot_token_stored"]
     payload["hubspot_connected"] = status["hubspot_connected"]
@@ -451,7 +650,7 @@ def _local_note(status: dict) -> str:
         return "Choose an installed local model in Settings. Nothing will be downloaded."
     if state in {"ready", "result"} and status.get("model"):
         return f"Using the local model {status['model']}. Nothing left this machine."
-    if state in {"model_missing", "refused", "error"}:
+    if state in {"model_missing", "refused", "error", "timeout", "busy", "invalid"}:
         return str(status.get("message") or "")
     return ""
 

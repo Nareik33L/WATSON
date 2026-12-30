@@ -6,8 +6,10 @@ commitment, approval, and source reference, plus the thin service tables
 (integration, sync, audit, file, intelligence).
 
 Every business row carries organisation_id so a later tenant split does not
-require a new shape. data_origin is 'demo' for the Helios fixture. Context-store
-tables sit beside that fixture and are not filled with demo CRM copies.
+require a new shape. data_origin is 'demo' for the Helios fixture, 'live' for
+gated HubSpot context, and 'synthetic' for the fictional synthetic organisation.
+Context-store tables sit beside that fixture and are not filled with demo CRM
+copies.
 """
 
 from datetime import date, datetime
@@ -551,6 +553,24 @@ class MonitorFinding(Base):
     status: Mapped[str] = mapped_column(String(32), default="unknown")
     summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    identity_key: Mapped[str] = mapped_column(String(500), default="", index=True)
+    category: Mapped[str] = mapped_column(String(32), default="warning")
+    opportunity_name: Mapped[str] = mapped_column(String(240), default="")
+    what_happened: Mapped[str] = mapped_column(Text, default="")
+    why_it_matters: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(Text, default="")
+    consequence: Mapped[str] = mapped_column(Text, default="")
+    facts: Mapped[str] = mapped_column(Text, default="")
+    possible_explanations: Mapped[str] = mapped_column(Text, default="")
+    circumstances_hash: Mapped[str] = mapped_column(String(64), default="")
+    surface: Mapped[bool] = mapped_column(default=True)
+    first_seen_date: Mapped[str] = mapped_column(String(32), default="")
+    last_seen_date: Mapped[str] = mapped_column(String(32), default="")
+    resolved_date: Mapped[str] = mapped_column(String(32), default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="synthetic")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class HubSpotActivityCoverage(Base):
@@ -610,3 +630,150 @@ class RecommendationDecision(Base):
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reconsider_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     local_only: Mapped[bool] = mapped_column(default=True)
+
+
+class SyntheticExcelExtract(Base):
+    """Mapped synthetic Excel row. The raw workbook is not dashboard data."""
+
+    __tablename__ = "synthetic_excel_extracts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32), default="synthetic_excel")
+    excel_opportunity_id: Mapped[str] = mapped_column(String(120))
+    hubspot_deal_id: Mapped[str] = mapped_column(String(120), default="")
+    company_name: Mapped[str] = mapped_column(String(200), default="")
+    opportunity_name: Mapped[str] = mapped_column(String(240), default="")
+    deal_value: Mapped[str] = mapped_column(String(40), default="")
+    currency: Mapped[str] = mapped_column(String(16), default="")
+    owner: Mapped[str] = mapped_column(String(200), default="")
+    stage: Mapped[str] = mapped_column(String(64), default="")
+    probability: Mapped[str] = mapped_column(String(32), default="")
+    close_date: Mapped[str] = mapped_column(String(32), default="")
+    forecast_category: Mapped[str] = mapped_column(String(64), default="")
+    last_contact_date: Mapped[str] = mapped_column(String(32), default="")
+    next_step: Mapped[str] = mapped_column(Text, default="")
+    follow_up_date: Mapped[str] = mapped_column(String(32), default="")
+    commercial_notes: Mapped[str] = mapped_column(Text, default="")
+    source_row_ref: Mapped[str] = mapped_column(String(64), default="")
+    validation_status: Mapped[str] = mapped_column(String(32), default="")
+    validation_warnings: Mapped[str] = mapped_column(Text, default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "excel_opportunity_id",
+            name="uq_synthetic_excel_extract",
+        ),
+    )
+
+
+class SyntheticDiscrepancy(Base):
+    """One HubSpot/Excel difference. Neither source is marked correct."""
+
+    __tablename__ = "synthetic_discrepancies"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    identity_key: Mapped[str] = mapped_column(String(400), index=True)
+    hubspot_ref: Mapped[str] = mapped_column(String(120), default="")
+    excel_ref: Mapped[str] = mapped_column(String(120), default="")
+    field_name: Mapped[str] = mapped_column(String(64), default="")
+    hubspot_value: Mapped[str] = mapped_column(Text, default="")
+    excel_value: Mapped[str] = mapped_column(Text, default="")
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    why_it_matters: Mapped[str] = mapped_column(Text, default="")
+    review_action: Mapped[str] = mapped_column(Text, default="")
+    evidence_ids: Mapped[str] = mapped_column(Text, default="")
+    supporting_evidence: Mapped[str] = mapped_column(Text, default="")
+    facts: Mapped[str] = mapped_column(Text, default="")
+    possible_explanations: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default="new")
+    first_seen_version: Mapped[str] = mapped_column(String(64), default="")
+    last_seen_version: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "identity_key", name="uq_synthetic_discrepancy"),
+    )
+
+
+class SyntheticSourceChange(Base):
+    """A recorded field change on one synthetic source."""
+
+    __tablename__ = "synthetic_source_changes"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    source_system: Mapped[str] = mapped_column(String(32))
+    opportunity_ref: Mapped[str] = mapped_column(String(120), default="")
+    field_name: Mapped[str] = mapped_column(String(64), default="")
+    previous_value: Mapped[str] = mapped_column(Text, default="")
+    current_value: Mapped[str] = mapped_column(Text, default="")
+    changed_at: Mapped[str] = mapped_column(String(64), default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "source_system",
+            "opportunity_ref",
+            "field_name",
+            "changed_at",
+            "current_value",
+            name="uq_synthetic_source_change",
+        ),
+    )
+
+
+class SyntheticTimeline(Base):
+    """Synthetic-only demonstration clock. It is not the machine clock."""
+
+    __tablename__ = "synthetic_timeline"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    data_origin: Mapped[str] = mapped_column(String(16), default="synthetic")
+    start_date: Mapped[date] = mapped_column(Date)
+    current_date: Mapped[date] = mapped_column(Date)
+    last_advance_amount: Mapped[int] = mapped_column(Integer, default=0)
+    last_advance_unit: Mapped[str] = mapped_column(String(16), default="")
+    workbook_version: Mapped[str] = mapped_column(String(64), default="")
+    released_event_ids: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AiInferenceCache(Base):
+    """Validated local-AI output keyed by organisation, task, and evidence hash."""
+
+    __tablename__ = "ai_inference_cache"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    task_key: Mapped[str] = mapped_column(String(64), index=True)
+    evidence_hash: Mapped[str] = mapped_column(String(64), index=True)
+    provider: Mapped[str] = mapped_column(String(64), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(32), default="ready")
+    result_json: Mapped[str] = mapped_column(Text, default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="synthetic")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "task_key",
+            "evidence_hash",
+            "provider",
+            "model",
+            name="uq_ai_inference_cache",
+        ),
+    )

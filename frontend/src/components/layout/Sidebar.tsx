@@ -12,10 +12,11 @@ import {
   Settings,
   Shield,
   SunMedium,
+  Timer,
   type LucideIcon,
 } from "lucide-react";
-import { NavLink } from "react-router-dom";
-import { NAV } from "@/components/layout/nav";
+import { NavLink, useLocation } from "react-router-dom";
+import { LIVE_NAV, NAV, SYNTHETIC_NAV, environmentFromPath } from "@/components/layout/nav";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -35,6 +36,13 @@ const ICONS: Record<string, LucideIcon> = {
   status: Shield,
   integrations: Plug,
   settings: Settings,
+  timeline: Timer,
+};
+
+const SUBTITLES = {
+  helios: "Helios Demo",
+  synthetic: "Synthetic Sales Environment",
+  live: "Live · gated",
 };
 
 export function Sidebar({
@@ -46,6 +54,9 @@ export function Sidebar({
   onNavigate?: () => void;
   className?: string;
 }) {
+  const location = useLocation();
+  const environment = environmentFromPath(location.pathname);
+  const groups = environment === "synthetic" ? SYNTHETIC_NAV : environment === "live" ? LIVE_NAV : NAV;
   return (
     <aside className={cn("flex h-full w-64 flex-col bg-navy-900 text-[#d5deea]", className)}>
       <div className="flex items-center gap-3 px-4 py-5">
@@ -54,11 +65,11 @@ export function Sidebar({
         </div>
         <div>
           <div className="text-sm font-semibold text-white">Command Centre</div>
-          <div className="text-[11px] text-[#9fb4cc]">Helios fixture · Demo</div>
+          <div className="text-[11px] text-[#9fb4cc]" data-testid="environment-subtitle">{SUBTITLES[environment]}</div>
         </div>
       </div>
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4" aria-label="Primary">
-        {NAV.map((group) => (
+        {groups.map((group) => (
           <div key={group.section}>
             <div className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-[#9fb4cc]">{group.section}</div>
             <ul className="space-y-0.5">
@@ -81,7 +92,7 @@ export function Sidebar({
                     >
                       <Icon className="h-4 w-4 shrink-0 text-[#b7c6d9]" aria-hidden="true" />
                       <span className="flex-1">{item.label}</span>
-                      {item.icon === "crm" && pending > 0 ? (
+                      {environment === "helios" && item.icon === "crm" && pending > 0 ? (
                         <span className="rounded-full bg-white/15 px-1.5 text-[11px] tabular-nums text-white">{pending}</span>
                       ) : null}
                     </NavLink>

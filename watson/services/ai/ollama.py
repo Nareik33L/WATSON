@@ -1,19 +1,13 @@
 """Talk to a local Ollama server. This module does not download a model."""
 
 import json
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from watson.services.ai.limits import ProcessingLimits
+from watson.services.ai.local_http import loopback_request
 from watson.services.ai.provider import LocalModelError
 
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-class _RefuseRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise LocalModelError("refused", "The local model server tried to redirect the request. That was refused.")
 
 
 class OllamaClient:
@@ -22,10 +16,9 @@ class OllamaClient:
         self.model = model
         self.limits = limits
         assert_local(self.base_url)
-        self._opener = build_opener(_RefuseRedirect)
 
     def installed_models(self) -> list[str]:
-        status, raw = self._call("GET", "/api/tags", None, self.limits.connect_timeout_seconds)
+        status, raw = self._call("GET", "/api/tags", None, self.limits.connect_timeout_seconds, listing=True)
         if status != 200:
             raise LocalModelError("error", f"The local model server returned HTTP {status} for its model list.")
         try:
@@ -44,6 +37,7 @@ class OllamaClient:
             "model": self.model,
             "stream": False,
             "messages": [{"role": "user", "content": prompt}],
+            "format": "json",
             "options": {"num_predict": self.limits.max_output_tokens},
         }
         status, raw = self._call("POST", "/api/chat", body, self.limits.timeout_seconds)
@@ -63,28 +57,26 @@ class OllamaClient:
             raise LocalModelError("error", "The local model returned an empty response.")
         return content
 
-    def _call(self, method: str, path: str, body: dict | None, timeout: float) -> tuple[int, bytes]:
+    def _call(
+        self,
+        method: str,
+        path: str,
+        body: dict | None,
+        timeout: float,
+        *,
+        listing: bool = False,
+    ) -> tuple[int, bytes]:
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = Request(
+        return loopback_request(
+            method,
             self.base_url + path,
-            data=data,
-            method=method,
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
+            data,
+            timeout,
+            {"Content-Type": "application/json", "Accept": "application/json"},
+            listing=listing,
+            cancellable=not listing,
+            runtime_label="Ollama",
         )
-        try:
-            with self._opener.open(request, timeout=timeout) as response:
-                return response.status, response.read()
-        except LocalModelError:
-            raise
-        except HTTPError as exc:
-            detail = exc.read()
-            exc.close()
-            return exc.code, detail
-        except (URLError, TimeoutError, OSError) as exc:
-            raise LocalModelError(
-                "not_running",
-                f"Ollama is not running at {self.base_url}. No model was called and no model was downloaded.",
-            ) from exc
 
 
 def assert_local(base_url: str) -> None:

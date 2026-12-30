@@ -10,6 +10,7 @@ data/*.db-*
 data/*.db-journal
 data/credentials/
 data/tmp/
+data/ai-runtime.json
 frontend/node_modules/
 frontend/dist/
 config/local.yaml

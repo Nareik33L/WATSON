@@ -21,22 +21,27 @@ export function parseDateOnly(iso: string): Date {
 
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
+  if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso;
+  const date = parseDateOnly(iso);
+  if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
-  }).format(parseDateOnly(iso));
+  }).format(date);
 }
 
 export function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "—";
   if (!iso.includes("T")) return formatDate(iso);
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
   return new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date(iso));
+  }).format(date);
 }
 
 export function addDays(iso: string, days: number): string {
