@@ -13,10 +13,10 @@ export default {
           800: "#122844",
           700: "#1a365d",
         },
-        canvas: "#f4f6f8",
+        canvas: "#eef2f6",
         ink: "#152033",
         muted: "#5c6b80",
-        line: "#e3e8ef",
+        line: "#d9e0ea",
         accent: {
           DEFAULT: "#1f4e8c",
           soft: "#e8f0fb",
@@ -26,7 +26,7 @@ export default {
         bad: "#b42318",
       },
       boxShadow: {
-        card: "0 1px 2px rgba(15, 35, 64, 0.06)",
+        card: "0 1px 2px rgba(15, 35, 64, 0.05), 0 8px 24px rgba(15, 35, 64, 0.04)",
       },
     },
   },

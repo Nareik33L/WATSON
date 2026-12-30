@@ -65,8 +65,8 @@ export function Approvals() {
   return (
     <div>
       <PageHeader
-        title="Approvals"
-        description="Every decision is stored on this machine. Approving does not change HubSpot, Outlook, Excel, or the calendar, and it never sends an email."
+        title="CRM updates"
+        description="Demo fixture decisions stay on this machine. Approving does not change HubSpot, Outlook, Excel, or the calendar, and it never sends an email. Live CRM update suggestions come in a later phase."
       />
       <FilterBar />
       <div className="mb-3 flex gap-2">

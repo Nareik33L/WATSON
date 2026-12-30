@@ -33,12 +33,12 @@ export function DataTable<T extends { id: string }>({
   }
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto rounded-2xl border border-line bg-white shadow-card">
       <table className="min-w-full text-left text-sm">
         <thead>
-          <tr className="border-b border-line text-[11px] uppercase tracking-wide text-muted">
+          <tr className="border-b border-line bg-slate-50/80 text-[11px] uppercase tracking-wide text-muted">
             {columns.map((item) => (
-              <th key={item.key} className={`whitespace-nowrap px-3 py-2 font-medium ${item.className ?? ""}`} aria-sort={sort?.key === item.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+              <th key={item.key} className={`whitespace-nowrap px-4 py-3 font-medium ${item.className ?? ""}`} aria-sort={sort?.key === item.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                 {item.sort ? (
                   <button
                     type="button"
@@ -64,7 +64,7 @@ export function DataTable<T extends { id: string }>({
           {sorted.map((row) => (
             <tr key={row.id} className="border-b border-line/80 last:border-0 hover:bg-slate-50">
               {columns.map((item) => (
-                <td key={item.key} className={`px-3 py-2.5 align-top text-ink ${item.className ?? ""}`}>
+                <td key={item.key} className={`px-4 py-3 align-top text-ink ${item.className ?? ""}`}>
                   {item.render(row)}
                 </td>
               ))}

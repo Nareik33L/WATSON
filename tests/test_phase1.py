@@ -11,17 +11,19 @@ from watson.config import ROOT, Settings, assert_loopback
 from watson.status import effective_status
 
 NAV_LABELS = [
-    "Overview",
-    "Daily Briefing",
-    "Deals",
+    "Today",
+    "Activity",
+    "Opportunities",
     "Customers",
+    "Insights",
+    "CRM updates",
+    "System status",
+    "Settings",
+    "Daily Briefing",
     "Commitments",
-    "Approvals",
     "Forecast",
     "Files & Reports",
-    "Activity",
     "Integrations",
-    "Settings",
 ]
 
 
@@ -53,6 +55,7 @@ def test_health_and_meta_are_demo(client: TestClient):
     meta = client.get("/api/meta").json()
     assert meta["data_origin"] == "demo"
     assert meta["user"]["name"] == "Alex Harrington"
+    assert "Helios demo fixture" in meta["disclaimer"]
     assert "No AI model" in meta["disclaimer"]
 
 
@@ -255,19 +258,33 @@ def test_server_refuses_a_public_bind():
 
 
 def test_services_do_not_call_out():
-    banned = ("httpx", "requests", "socket", "smtplib", "openai", "anthropic")
+    banned = ("httpx", "requests", "socket", "smtplib")
+    cloud_hosts = ("api.openai.com", "api.anthropic.com", "anthropic.com")
     root = Path(__file__).resolve().parents[1] / "watson" / "services"
-    local_client = root / "ai" / "ollama.py"
+    local_clients = {root / "ai" / "ollama.py", root / "ai" / "openai_compatible.py"}
+    local_http = root / "ai" / "local_http.py"
     for path in root.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in banned:
+            if word == "socket" and path == local_http:
+                continue
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
+        for host in cloud_hosts:
+            assert host not in text, f"{path.relative_to(root)} mentions {host}"
         if "urllib" in text:
-            assert path == local_client, f"{path.relative_to(root)} mentions urllib"
-    client_source = local_client.read_text(encoding="utf-8")
-    assert "/api/pull" not in client_source
-    assert "openai" not in client_source
-    assert "anthropic" not in client_source
+            allowed = local_clients | {root / "hubspot" / "client.py", local_http}
+            assert path in allowed, f"{path.relative_to(root)} mentions urllib"
+        if path.name not in {"ollama.py", "ollama_provider.py"}:
+            assert "OllamaClient" not in text, f"{path.relative_to(root)} embeds the Ollama client"
+        if path.parent.name == "ai":
+            assert "/api/pull" not in text
+            assert "/models/create" not in text
+            assert "/admin/" not in text
+    for client in local_clients:
+        client_source = client.read_text(encoding="utf-8")
+        assert "api.openai.com" not in client_source
+        assert "anthropic" not in client_source
+        assert "assert_local" in client_source
 
 
 def test_failed_install_includes_pip_output(tmp_path: Path):

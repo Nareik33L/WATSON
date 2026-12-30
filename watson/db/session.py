@@ -23,10 +23,18 @@ def _sqlite_on_connect(dbapi_connection, _connection_record) -> None:
 
 
 def make_engine(database_path: Path) -> Engine:
+    from watson.services.file_protection import current_umask_safe
+
+    current_umask_safe()
     database_path.parent.mkdir(parents=True, exist_ok=True)
     url = "sqlite:///" + database_path.resolve().as_posix()
     engine = create_engine(url, future=True)
     event.listen(engine, "connect", _sqlite_on_connect)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("PRAGMA journal_mode=WAL")
+    from watson.services.file_protection import protect_data_files
+
+    protect_data_files(database_path)
     log.info("Database %s", database_path)
     return engine
 

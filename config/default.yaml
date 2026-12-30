@@ -6,7 +6,24 @@ port: 8741
 open_browser: true
 database_path: data/command.db
 log_level: INFO
-# Local model. Leave the name empty and pick one in Settings from the models
-# already installed on this machine. The app never downloads a model.
+# Local AI provider. Leave the model name empty and pick one in Settings from
+# the models already installed on this machine. The app never downloads a model
+# and never falls back to a cloud API.
+# Supported local providers: ollama, omlx, openai_compatible, docker_model_runner.
+# docker_model_runner uses the loopback Ollama-compatible API and does not
+# require Docker. omlx and openai_compatible use the loopback OpenAI-compatible
+# API. Leave ai_base_url empty to use the provider default.
+ai_provider: ollama
+ai_base_url: ""
+ai_model: ""
+# development allows a local runtime on synthetic and demo data.
+# production accepts only the approved runtime and model lists below.
+# A development setting does not open live gates or cloud AI.
+ai_deployment: development
+ai_approved_providers: []
+ai_approved_models: []
+ai_development_providers: []
+ai_development_models: []
+# Legacy Ollama names remain so existing installs keep working.
 ollama_url: http://127.0.0.1:11434
 ollama_model: ""

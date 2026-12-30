@@ -30,6 +30,7 @@ from watson.db.models import (
     SyncJob,
     User,
 )
+from watson.services.isolation import assert_helios_write
 from watson.tenant import DEMO_ORG_ID
 
 PREFIX = {
@@ -65,6 +66,7 @@ WIPE_ORDER = (
 
 
 def seed_demo(session: Session) -> bool:
+    assert_helios_write(DEMO_ORG_ID)
     if session.get(Organisation, DEMO_ORG_ID) is not None:
         return False
     _load(session)
@@ -72,6 +74,7 @@ def seed_demo(session: Session) -> bool:
 
 
 def reset_demo(session: Session) -> None:
+    assert_helios_write(DEMO_ORG_ID)
     org = session.get(Organisation, DEMO_ORG_ID)
     if org is not None and org.data_origin != "demo":
         from watson.errors import AppError
@@ -99,6 +102,7 @@ def _human(value: date) -> str:
 
 
 def _load(session: Session) -> None:
+    assert_helios_write(DEMO_ORG_ID)
     now = datetime.now(timezone.utc)
     session.add(
         Organisation(id=DEMO_ORG_ID, name="Helios Industrial", data_origin="demo", created_at=_at(-120, 9))

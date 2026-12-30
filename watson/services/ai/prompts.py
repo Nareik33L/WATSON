@@ -29,6 +29,14 @@ def deal_assessment(deal: dict) -> str:
         f"Situation: {_clip(deal.get('situation'))}",
         f"Next step: {_clip(deal.get('next_step'))}",
     ]
+    history = deal.get("decision_history") or []
+    if history:
+        lines.append("Previous decisions:")
+        for item in history[:12]:
+            lines.append(
+                f"- {item.get('decision')}: {_clip(item.get('original_text'))} "
+                f"reason={_clip(item.get('reason'))}"
+            )
     return "\n".join(lines)
 
 

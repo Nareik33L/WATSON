@@ -17,7 +17,17 @@ interface SettingsPayload {
   poll_note: string;
   privacy: string[];
   ollama_model: string;
+  ai_model?: string;
+  ai_provider?: string;
+  ai_deployment?: string;
   local_model?: LocalModel;
+  hubspot_token_stored?: boolean;
+  hubspot_connected?: boolean;
+  encryption_result?: string;
+  credential_backend?: string;
+  token_save_allowed?: boolean;
+  token_save_reasons?: string[];
+  live_context_visible?: boolean;
 }
 
 export function SettingsPage() {
@@ -25,6 +35,7 @@ export function SettingsPage() {
   const { reloadMeta } = useWorkspace();
   const [minutes, setMinutes] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
+  const [token, setToken] = useState("");
   const [banner, setBanner] = useState("");
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -54,6 +65,41 @@ export function SettingsPage() {
       reloadMeta();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The model was not saved.");
+    }
+  }
+
+  async function saveToken() {
+    setError("");
+    try {
+      await sendJson("/api/settings", "PATCH", { hubspot_token: token });
+      setToken("");
+      setBanner("HubSpot token stored in the operating-system credential store.");
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The token was not saved.");
+    }
+  }
+
+  async function clearToken() {
+    setError("");
+    try {
+      await sendJson("/api/settings", "PATCH", { hubspot_token: "" });
+      setToken("");
+      setBanner("HubSpot token removed from the operating-system credential store.");
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The token was not removed.");
+    }
+  }
+
+  async function refreshHubSpot() {
+    setError("");
+    try {
+      const result = await sendJson<{ message: string; stored: boolean }>("/api/hubspot/refresh", "POST");
+      setBanner(result.message);
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "HubSpot was not refreshed.");
     }
   }
 
@@ -94,6 +140,11 @@ export function SettingsPage() {
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Local model</h2>
+          <p className="mt-2 text-sm text-muted">
+            Provider {data.local_model?.provider || data.ai_provider || "ollama"}
+            {data.ai_deployment || data.local_model ? ` · ${data.ai_deployment || "development"}` : ""}.
+            Runtime and model selection stay on this machine and are not Helios sales data.
+          </p>
           <p className="mt-2 text-sm text-muted">{data.local_model?.message}</p>
           {installed.length > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -108,6 +159,28 @@ export function SettingsPage() {
           ) : (
             <p className="mt-3 text-sm text-ink">The dashboard stays available. This app will not download a model.</p>
           )}
+        </Card>
+        <Card>
+          <h2 className="text-sm font-semibold">HubSpot token</h2>
+          <p className="mt-2 text-sm text-muted">
+            {data.hubspot_token_stored ? `A token is stored in the ${data.credential_backend ?? "unknown"} credential store.` : "No HubSpot token is stored."} Live HubSpot credentials use the operating-system credential store only. Token saving is refused unless the volume is confirmed encrypted, the OS credential store is available, and local file protections are valid.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Input
+              type="password"
+              autoComplete="off"
+              aria-label="HubSpot private app token"
+              value={token}
+              placeholder={data.hubspot_token_stored ? "Token stored locally" : "Private app token"}
+              onChange={(event) => setToken(event.target.value)}
+              className="max-w-md"
+            />
+            <Button variant="primary" onClick={() => void saveToken()} disabled={!token.trim()}>Save token</Button>
+            {data.hubspot_token_stored ? <Button onClick={() => void clearToken()}>Remove token</Button> : null}
+            <Button onClick={() => void refreshHubSpot()}>Refresh HubSpot</Button>
+          </div>
+          <p className="mt-2 text-xs text-muted">Encryption result: {data.encryption_result ?? "unknown"}. Credential store: {data.credential_backend ?? "unknown"}. Token save allowed: {data.token_save_allowed ? "yes" : "no"}. Live context visible: {data.live_context_visible ? "yes" : "no"}.</p>
+          {!data.token_save_allowed && data.token_save_reasons?.length ? <p className="mt-1 text-xs text-muted">{data.token_save_reasons.join(" ")}</p> : null}
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Future poll interval</h2>
