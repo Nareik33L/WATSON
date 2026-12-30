@@ -71,8 +71,15 @@ def migrate(engine: Engine) -> None:
             Base.metadata.create_all(connection)
             _record(connection, "007_synthetic_matching")
             log.info("Migration 007_synthetic_matching applied")
+        if "008_synthetic_discrepancy_evidence" not in applied:
+            log.info("Applying migration 008_synthetic_discrepancy_evidence")
+            Base.metadata.create_all(connection)
+            _add_column(connection, "synthetic_discrepancies", "why_it_matters", "TEXT DEFAULT ''")
+            _add_column(connection, "synthetic_discrepancies", "supporting_evidence", "TEXT DEFAULT ''")
+            _record(connection, "008_synthetic_discrepancy_evidence")
+            log.info("Migration 008_synthetic_discrepancy_evidence applied")
         else:
-            log.info("Migrations current at 007_synthetic_matching")
+            log.info("Migrations current at 008_synthetic_discrepancy_evidence")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

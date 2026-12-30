@@ -216,7 +216,8 @@ def test_discrepancies_cite_both_values_and_do_not_choose_a_source(tmp_path: Pat
         assert northline.excel_value == "2026-03-27"
         ellison = _finding(session, "hubspot_only", hubspot_ref="syn_dl_ellison_quality")
         marlow = _finding(session, "excel_only", excel_ref="syn_xl_marlow_dyehouse")
-        assert ellison.excel_value in {"", "not recorded"}
+        assert ellison.excel_value == "not recorded"
+        assert ellison.hubspot_value
         assert "Marlow" in marlow.excel_value or marlow.excel_ref == "syn_xl_marlow_dyehouse"
         recs = list(
             session.scalars(select(Recommendation).where(Recommendation.organisation_id == SYNTHETIC_ORG_ID))
@@ -224,7 +225,47 @@ def test_discrepancies_cite_both_values_and_do_not_choose_a_source(tmp_path: Pat
         assert recs
         assert all(row.data_origin == "synthetic" for row in recs)
         harbour_rec = next(row for row in recs if "185000" in row.current_text and "210000" in row.current_text)
+        findings = list(
+            session.scalars(
+                select(SyntheticDiscrepancy).where(
+                    SyntheticDiscrepancy.organisation_id == SYNTHETIC_ORG_ID,
+                    SyntheticDiscrepancy.status != "resolved",
+                )
+            )
+        )
+        assert findings
+        for finding in findings:
+            assert finding.field_name
+            assert finding.hubspot_value
+            assert finding.excel_value
+            assert finding.supporting_evidence
+            assert finding.why_it_matters
+            assert finding.review_action
+            assert finding.facts
+            assert finding.possible_explanations
+            assert finding.facts != finding.possible_explanations
+            assert "Possible explanations" in finding.possible_explanations
+            matching_recs = [row for row in recs if finding.identity_key == row.basis_key]
+            assert matching_recs
+            text = matching_recs[0].current_text
+            assert f"What differs: {finding.field_name}." in text
+            assert f"HubSpot value: {finding.hubspot_value}." in text
+            assert f"Excel value: {finding.excel_value}." in text
+            assert finding.supporting_evidence in text
+            assert finding.why_it_matters in text
+            assert finding.review_action in text
+            assert f"Facts: {finding.facts}" in text
+            assert f"Possible explanations: {finding.possible_explanations}" in text
+        assert "What differs: deal_value." in harbour_rec.current_text
+        assert "HubSpot value: 185000." in harbour_rec.current_text
+        assert "Excel value: 210000." in harbour_rec.current_text
+        assert "synthetic_hubspot syn_dl_harbour_plant" in harbour_rec.current_text
+        assert "synthetic_excel syn_xl_harbour_plant" in harbour_rec.current_text
+        assert "wrong figure" in harbour_rec.current_text
+        assert "Review both values with the owner." in harbour_rec.current_text
         assert "automatically correct" in harbour_rec.current_text
+        assert harbour_value.why_it_matters
+        assert harbour_value.supporting_evidence
         assert harbour_value.facts
         assert "Possible explanations" in harbour_value.possible_explanations
         hubspot_after = session.scalars(

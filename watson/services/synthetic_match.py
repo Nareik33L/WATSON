@@ -506,7 +506,7 @@ def _record_discrepancies(
                 excel_ref="",
                 field_name="hubspot_only",
                 hubspot_value=hubspot["opportunity_name"],
-                excel_value="",
+                excel_value="not recorded",
                 workbook_version=workbook_version,
                 now=now,
             )
@@ -523,7 +523,7 @@ def _record_discrepancies(
                 hubspot_ref="",
                 excel_ref=excel["id"],
                 field_name="excel_only",
-                hubspot_value="",
+                hubspot_value="not recorded",
                 excel_value=excel["opportunity_name"] or excel["id"],
                 workbook_version=workbook_version or excel["workbook_version"],
                 now=now,
@@ -667,8 +667,14 @@ def _record_review_recommendations(session: Session, findings: list[SyntheticDis
     rows = []
     for finding in findings:
         text = (
-            f"Review {finding.field_name}. HubSpot shows {finding.hubspot_value or 'blank'}. "
-            f"Excel shows {finding.excel_value or 'blank'}. {finding.review_action} "
+            f"What differs: {finding.field_name}. "
+            f"HubSpot value: {finding.hubspot_value or 'blank'}. "
+            f"Excel value: {finding.excel_value or 'blank'}. "
+            f"Supporting source and evidence: {finding.supporting_evidence}. "
+            f"Why it matters: {finding.why_it_matters} "
+            f"Review next: {finding.review_action} "
+            f"Facts: {finding.facts} "
+            f"Possible explanations: {finding.possible_explanations} "
             "Neither source is treated as automatically correct."
         )
         rows.append(
@@ -684,6 +690,8 @@ def _record_review_recommendations(session: Session, findings: list[SyntheticDis
                     "field": finding.field_name,
                     "hubspot": finding.hubspot_value,
                     "excel": finding.excel_value,
+                    "why_it_matters": finding.why_it_matters,
+                    "review_action": finding.review_action,
                     "status": finding.status,
                 },
                 text=text,
@@ -759,12 +767,14 @@ def _upsert_discrepancy(
         f"Excel {field_name} is {excel_value or 'blank'}."
     )
     possible = _possible_explanations(field_name)
+    why = _why_it_matters(field_name)
     review = _review_action(field_name)
     text = explanation or (
         f"{field_name} differs between the synthetic HubSpot source and the Excel workbook. "
         "The difference is recorded for review. Neither value is chosen as correct."
     )
     evidence = ",".join(item for item in [hubspot_ref, excel_ref] if item)
+    supporting = _supporting_evidence(hubspot_ref, excel_ref)
     if current is None:
         current = SyntheticDiscrepancy(
             id=new_id("dsc"),
@@ -776,8 +786,10 @@ def _upsert_discrepancy(
             hubspot_value=hubspot_value,
             excel_value=excel_value,
             explanation=text,
+            why_it_matters=why,
             review_action=review,
             evidence_ids=evidence,
+            supporting_evidence=supporting,
             facts=facts,
             possible_explanations=possible,
             status="new",
@@ -793,8 +805,10 @@ def _upsert_discrepancy(
     current.hubspot_value = hubspot_value
     current.excel_value = excel_value
     current.explanation = text
+    current.why_it_matters = why
     current.review_action = review
     current.evidence_ids = evidence
+    current.supporting_evidence = supporting
     current.facts = facts
     current.possible_explanations = possible
     current.last_seen_version = workbook_version
@@ -932,6 +946,40 @@ def _names_similar(left: str, right: str) -> bool:
     return len(overlap) >= 2 and (len(overlap) / len(left_tokens | right_tokens)) >= 0.4
 
 
+def _supporting_evidence(hubspot_ref: str, excel_ref: str) -> str:
+    parts = []
+    if hubspot_ref:
+        parts.append(f"synthetic_hubspot {hubspot_ref}")
+    if excel_ref:
+        parts.append(f"synthetic_excel {excel_ref}")
+    return "; ".join(parts) if parts else "no source ref recorded"
+
+
+def _why_it_matters(field_name: str) -> str:
+    reasons = {
+        "deal_value": "The two sources disagree on commercial value, so a forecast or proposal can use the wrong figure.",
+        "currency": "A deal value cannot be compared or reported safely while the currencies differ.",
+        "close_date": "The forecast close month can be wrong if HubSpot and Excel keep different close dates.",
+        "stage": "Pipeline reporting can treat the deal as further along, or less far, than the other source.",
+        "owner": "Follow-up can go to the wrong person if the sources name different owners.",
+        "forecast_category": "The Excel forecast can disagree with the HubSpot stage and change the reported pipeline.",
+        "probability": "An Excel probability cannot be checked against HubSpot when the sources do not record the same figure.",
+        "last_contact_date": "A spreadsheet last-contact date can be mistaken for customer engagement if the dates are not reviewed.",
+        "next_step": "The next commercial action can be unclear if HubSpot and Excel record different next steps.",
+        "follow_up_date": "A missed or stale follow-up can stay hidden if only one source records a follow-up date.",
+        "closed_status": "One source can treat the deal as closed while the other still works it as open.",
+        "hubspot_only": "A HubSpot opportunity missing from Excel can drop out of the workbook review.",
+        "excel_only": "An Excel opportunity missing from HubSpot can drop out of the CRM review.",
+        "match_unconfirmed": "Field differences cannot be treated as a confirmed discrepancy until the suggested match is confirmed or rejected.",
+        "synthetic_hubspot_only_change": "HubSpot changed while Excel did not, so the discrepancy may be new or widening.",
+        "synthetic_excel_only_change": "Excel changed while HubSpot did not, so the discrepancy may be new or widening.",
+    }
+    return reasons.get(
+        field_name,
+        "The sources disagree, so a later review can use the wrong commercial picture if the difference is ignored.",
+    )
+
+
 def _possible_explanations(field_name: str) -> str:
     return (
         f"Possible explanations include a later edit in one source, a delayed update, "
@@ -988,7 +1036,9 @@ def _discrepancy_payload(row: SyntheticDiscrepancy) -> dict:
         "excel_value": row.excel_value,
         "status": row.status,
         "explanation": row.explanation,
+        "why_it_matters": row.why_it_matters,
         "review_action": row.review_action,
+        "supporting_evidence": row.supporting_evidence,
         "facts": row.facts,
         "possible_explanations": row.possible_explanations,
     }
