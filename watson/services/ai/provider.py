@@ -1,7 +1,8 @@
 """Local AI provider interface.
 
-Business logic talks to this adapter surface. Ollama is the initial
-implementation only. Cloud providers are refused. There is no silent fallback.
+Business logic talks to this adapter surface. Ollama, oMLX, and other
+loopback-compatible local runtimes sit behind it. Cloud providers are refused.
+There is no silent fallback.
 """
 
 from __future__ import annotations
@@ -32,11 +33,22 @@ class LocalAIProvider(Protocol):
 
 
 def get_provider(settings: Settings, limits: ProcessingLimits = LIMITS) -> LocalAIProvider:
-    name = (settings.ai_provider or "ollama").strip().lower()
-    if name == "ollama":
+    from watson.services.ai.approval import runtime_refusal
+    from watson.services.ai.runtime_config import selected_base_url, selected_provider
+
+    name = selected_provider(settings)
+    refusal = runtime_refusal(settings, name)
+    if refusal is not None:
+        raise refusal
+    base_url = selected_base_url(settings)
+    if name in {"ollama", "docker_model_runner"}:
         from watson.services.ai.ollama_provider import OllamaProvider
 
-        return OllamaProvider(settings.ollama_url, limits)
+        return OllamaProvider(base_url, limits, name=name)
+    if name in {"omlx", "openai_compatible"}:
+        from watson.services.ai.openai_provider import OpenAICompatibleProvider
+
+        return OpenAICompatibleProvider(base_url, limits, api_key=settings.ai_api_key, name=name)
     raise LocalModelError(
         "refused",
         f"Unknown local AI provider {name}. Cloud AI APIs are not used, and there is no fallback.",

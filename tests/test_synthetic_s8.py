@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -24,6 +25,7 @@ HELIOS_MARKERS = ("Lumen Rail", "Helios Industrial", "Alex Harrington", "opp_lum
 class _LocalModel(BaseHTTPRequestHandler):
     chat: dict | str = {}
     prompts: list[str] = []
+    delay = 0.0
 
     def do_GET(self):
         if self.path.split("?", 1)[0] != "/api/tags":
@@ -34,8 +36,12 @@ class _LocalModel(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
-        self.prompts.append(raw.decode("utf-8"))
-        content = self.chat if isinstance(self.chat, str) else json.dumps(self.chat)
+        prompt = raw.decode("utf-8")
+        self.prompts.append(prompt)
+        if self.delay:
+            time.sleep(self.delay)
+        chosen = _LocalModel.chat(prompt) if callable(_LocalModel.chat) else _LocalModel.chat
+        content = chosen if isinstance(chosen, str) else json.dumps(chosen)
         self._send(200, {"message": {"content": content}})
 
     def log_message(self, fmt, *args):
@@ -52,6 +58,8 @@ class _LocalModel(BaseHTTPRequestHandler):
 
 def _serve():
     _LocalModel.prompts = []
+    _LocalModel.delay = 0.0
+    _LocalModel.chat = {}
     server = ThreadingHTTPServer(("127.0.0.1", 0), _LocalModel)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -100,15 +108,21 @@ def test_no_model_keeps_deterministic_today_and_drops_background_matches(tmp_pat
     client.post("/api/synthetic/timeline/start")
     today = client.get("/api/synthetic/today").json()
     assert today["ai_used"] is False
-    assert "Deterministic actions" in today["ai_message"]
+    assert "short prioritised list" in today["ai_message"]
     assert today["actions"]
     assert today["groups"]
+    assert len(today["actions"]) <= 8
+    assert today["remaining_count"] > 0
+    assert "opportunity detail" in today["remaining_note"]
     assert all(item.get("recommendation_id") for item in today["actions"])
     assert all(item["what_to_do"] and item["why_now"] and item["evidence"] and item["next_step"] for item in today["actions"])
     assert not any("should be matched to a HubSpot deal" in item["what_to_do"] for item in today["actions"])
     assert not any("Excel row should exist" in item["what_to_do"] for item in today["actions"])
     assert any("Redfern" in item["customer_name"] for item in today["actions"])
-    assert any("close date" in item["what_to_do"] for item in today["actions"])
+    westmere = client.get("/api/synthetic/opportunities/syn_dl_westmere_berth").json()
+    assert any("close date" in item["what_to_do"] for item in westmere["recommended_actions"])
+    shown = {item["id"] for item in today["actions"]}
+    assert any(item["id"] not in shown for item in westmere["recommended_actions"])
     first = _recommendation_count(tmp_path)
     client.get("/api/synthetic/today")
     assert _recommendation_count(tmp_path) == first
@@ -118,33 +132,55 @@ def test_no_model_keeps_deterministic_today_and_drops_background_matches(tmp_pat
     client.close()
 
 
+def _await_today(client: TestClient) -> dict:
+    payload = {}
+    for _ in range(40):
+        payload = client.get("/api/synthetic/today").json()
+        if payload.get("ai_used") or payload.get("ai_state") in {"ready", "failed", "unavailable"}:
+            return payload
+        time.sleep(0.05)
+    return payload
+
+
 def test_local_model_refines_today_and_invented_evidence_is_rejected(tmp_path: Path):
     server = _serve()
     host, port = server.server_address
     try:
         client = _client(tmp_path, f"http://{host}:{port}", "phi3:latest")
         client.post("/api/synthetic/timeline/start")
+
+        def reply(raw: str) -> dict:
+            prompt = json.loads(raw)["messages"][0]["content"]
+            packed = json.loads(prompt.split("\n", 1)[-1])
+            chosen = packed[:2]
+            return {
+                "actions": [
+                    {
+                        "id": chosen[0]["id"],
+                        "what_to_do": chosen[0]["what_to_do"],
+                        "why_now": chosen[0]["why_now"],
+                        "next_step": chosen[0]["next_step"],
+                        "interpretation": "This is the most urgent customer condition.",
+                    },
+                    {
+                        "id": chosen[1]["id"],
+                        "what_to_do": "Call the customer about a meeting that is not in the pack syn_invented_call.",
+                        "why_now": chosen[1]["why_now"],
+                        "next_step": chosen[1]["next_step"],
+                        "interpretation": "Invented.",
+                    },
+                ]
+            }
+
+        _LocalModel.chat = reply
+        started = time.perf_counter()
         baseline = client.get("/api/synthetic/today").json()
+        elapsed = time.perf_counter() - started
+        assert elapsed < 1.5
+        assert baseline["actions"]
+        assert baseline["ai_used"] is False
+        refined = _await_today(client)
         chosen = baseline["actions"][:2]
-        _LocalModel.chat = {
-            "actions": [
-                {
-                    "id": chosen[0]["id"],
-                    "what_to_do": chosen[0]["what_to_do"],
-                    "why_now": chosen[0]["why_now"],
-                    "next_step": chosen[0]["next_step"],
-                    "interpretation": "This is the most urgent customer condition.",
-                },
-                {
-                    "id": chosen[1]["id"],
-                    "what_to_do": "Call the customer about a meeting that is not in the pack syn_invented_call.",
-                    "why_now": chosen[1]["why_now"],
-                    "next_step": chosen[1]["next_step"],
-                    "interpretation": "Invented.",
-                },
-            ]
-        }
-        refined = client.get("/api/synthetic/today").json()
         assert refined["ai_used"] is True
         assert len(refined["actions"]) == 2
         assert refined["actions"][0]["interpretation"] == "This is the most urgent customer condition."
@@ -154,6 +190,10 @@ def test_local_model_refines_today_and_invented_evidence_is_rejected(tmp_path: P
         assert "org_helios" not in prompt
         assert "Lumen Rail" not in prompt
         assert "HubSpot token" not in prompt
+        first_prompts = len(_LocalModel.prompts)
+        again = client.get("/api/synthetic/today").json()
+        assert again["ai_used"] is True
+        assert len(_LocalModel.prompts) == first_prompts
         client.close()
     finally:
         server.shutdown()
@@ -164,7 +204,11 @@ def test_decisions_persist_and_return_only_when_evidence_changes(tmp_path: Path)
     client.post("/api/synthetic/timeline/start")
     today = client.get("/api/synthetic/today").json()
     harbour = next(item for item in today["actions"] if item["opportunity_ref"] == "syn_dl_harbour_plant" and "next action" in item["what_to_do"].lower())
-    westmere = next(item for item in today["actions"] if item["opportunity_ref"] == "syn_dl_westmere_berth")
+    westmere = next(
+        item
+        for item in client.get("/api/synthetic/opportunities/syn_dl_westmere_berth").json()["recommended_actions"]
+        if item["opportunity_ref"] == "syn_dl_westmere_berth"
+    )
     redfern = next(item for item in today["actions"] if "condition" in item["what_to_do"].lower())
     northline = next(item for item in today["actions"] if "decision criteria" in item["what_to_do"].lower())
 
@@ -209,7 +253,9 @@ def test_decisions_persist_and_return_only_when_evidence_changes(tmp_path: Path)
     restarted.post("/api/synthetic/timeline/advance", json={"days": 14})
     later = restarted.get("/api/synthetic/today").json()
     assert later["current_date"] == "2026-03-23"
-    assert any(item["opportunity_ref"] == "syn_dl_westmere_berth" and item["group"] == "needs_decision" for item in later["actions"])
+    westmere_later = restarted.get("/api/synthetic/opportunities/syn_dl_westmere_berth").json()["recommended_actions"]
+    assert any(item["opportunity_ref"] == "syn_dl_westmere_berth" and item["group"] == "needs_decision" for item in westmere_later)
+    assert len(later["actions"]) <= 8
     helios = restarted.get("/api/overview").json()
     assert "Westmere" not in str(helios)
     live = restarted.get("/api/live/recommendations").json()

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { SyntheticPage } from "@/components/synthetic/SyntheticChrome";
 import { Button, Card, ErrorNote, Input, Loading, Pill } from "@/components/ui";
@@ -11,6 +11,8 @@ interface TodayPayload extends SyntheticShell {
   control_note: string;
   ai_message?: string;
   ai_used?: boolean;
+  ai_state?: string;
+  remaining_note?: string;
   actions: SyntheticTodayAction[];
   groups: SyntheticTodayGroup[];
 }
@@ -21,6 +23,12 @@ export function SyntheticTodayPage() {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState("");
   const [decisionError, setDecisionError] = useState("");
+  const aiState = api.data?.ai_state;
+  useEffect(() => {
+    if (aiState !== "processing" && aiState !== "busy") return;
+    const timer = window.setInterval(() => api.reload(), 800);
+    return () => window.clearInterval(timer);
+  }, [aiState]);
   if (api.loading && !api.data) return <Loading label="Loading the synthetic portfolio…" />;
   if (api.error || !api.data) return <ErrorNote message={api.error ?? "The synthetic today view could not be loaded."} onRetry={api.reload} />;
   const data = api.data;
@@ -55,6 +63,7 @@ export function SyntheticTodayPage() {
         {data.control_note || "Sales OS recommends and organises this work. It does not contact the customer or change HubSpot or Excel."}
       </p>
       {data.ai_message ? <p className="mt-2 max-w-3xl text-sm text-muted">{data.ai_message}</p> : null}
+      {data.remaining_note ? <p className="mt-2 max-w-3xl text-sm text-muted">{data.remaining_note}</p> : null}
       {decisionError ? <p className="mt-2 text-sm text-bad">{decisionError}</p> : null}
       {data.groups.length ? (
         <div className="mt-4 space-y-4">

@@ -104,8 +104,13 @@ def migrate(engine: Engine) -> None:
                 _add_column(connection, "monitor_findings", column, definition)
             _record(connection, "009_synthetic_monitoring")
             log.info("Migration 009_synthetic_monitoring applied")
+        if "010_local_ai_cache" not in applied:
+            log.info("Applying migration 010_local_ai_cache")
+            Base.metadata.create_all(connection)
+            _record(connection, "010_local_ai_cache")
+            log.info("Migration 010_local_ai_cache applied")
         else:
-            log.info("Migrations current at 009_synthetic_monitoring")
+            log.info("Migrations current at 010_local_ai_cache")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

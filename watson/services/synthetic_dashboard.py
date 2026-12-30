@@ -97,12 +97,39 @@ def synthetic_today(session: Session, settings=None) -> dict:
             "actions": [],
             "groups": [],
             "ai_used": False,
-            "ai_message": "No local model ran. Deterministic actions are shown from stored evidence.",
+            "ai_state": "unavailable",
+            "ai_message": "No local model ran. The short prioritised list is shown from stored evidence.",
+            "remaining_count": 0,
+            "remaining_note": "",
         }
     run_synthetic_monitoring(session)
     assembled = assemble_today_actions(session)
     if settings is None:
-        return {**shell, **assembled, "ai_used": False, "ai_message": "No local model ran. Deterministic actions are shown from stored evidence."}
+        from watson.services.synthetic_today_ai import AI_LIMIT, visible_today_actions
+
+        visible = visible_today_actions(session, assembled)
+        actions = visible[:AI_LIMIT]
+        remaining = max(0, len(visible) - len(actions))
+        return {
+            **shell,
+            **assembled,
+            "actions": actions,
+            "groups": [
+                {"id": group_id, "label": label, "items": [row for row in actions if row["group"] == group_id]}
+                for group_id, label in (("overdue", "Overdue"), ("do_today", "Do today"), ("needs_decision", "Needs a decision"))
+                if any(row["group"] == group_id for row in actions)
+            ],
+            "ai_used": False,
+            "ai_state": "unavailable",
+            "ai_message": "No local model ran. The short prioritised list is shown from stored evidence.",
+            "remaining_count": remaining,
+            "remaining_note": (
+                f"{remaining} further recommended action{'' if remaining == 1 else 's'} "
+                f"{'is' if remaining == 1 else 'are'} on the opportunity detail."
+                if remaining
+                else ""
+            ),
+        }
     from watson.services.synthetic_today_ai import refine_today_list
 
     return {**shell, **refine_today_list(session, settings, assembled)}
@@ -231,8 +258,16 @@ def synthetic_opportunity_detail(session: Session, opportunity_id: str) -> dict:
             _opportunity_names(rows),
         ),
         "findings": findings_for_opportunity(session, {hubspot_ref, excel_ref, match["id"]} - {""}),
+        "recommended_actions": _recommended_actions_for(session, {hubspot_ref, excel_ref, match["id"]} - {""}),
         "review_note": "Neither HubSpot nor Excel is treated as automatically correct.",
     }
+
+
+def _recommended_actions_for(session: Session, refs: set[str]) -> list[dict]:
+    from watson.services.synthetic_today_ai import actions_for_opportunity
+
+    assembled = assemble_today_actions(session)
+    return actions_for_opportunity(session, assembled, refs)
 
 
 def synthetic_customers(session: Session, *, q: str = "") -> dict:

@@ -19,7 +19,6 @@ from watson.config import Settings
 from watson.db.models import Recommendation, RecommendationDecision
 from watson.errors import AppError
 from watson.services.ai.pipeline import selected_model, status_for
-from watson.services.ai.provider import LocalModelError, get_provider
 from watson.services.recommendations import (
     circumstances_hash,
     identity_key,
@@ -49,21 +48,51 @@ def refine_today_list(session: Session, settings: Settings, assembled: dict) -> 
         visible.append(_present(action, row))
     shortlist = [row for row in visible if not _background_match(row)]
     ai = _maybe_refine_with_model(session, settings, shortlist, synthetic_date)
-    actions = ai["actions"]
+    actions = ai["actions"][:AI_LIMIT]
+    shown = {row["id"] for row in actions}
+    remaining = [row for row in shortlist if row["id"] not in shown]
     groups = _groups(actions)
+    remaining_note = ""
+    if remaining:
+        remaining_note = (
+            f"{len(remaining)} further recommended action"
+            f"{'' if len(remaining) == 1 else 's'} "
+            f"{'is' if len(remaining) == 1 else 'are'} on the opportunity detail."
+        )
     return {
         **assembled,
         "actions": actions,
         "groups": groups,
         "ai_used": ai["ai_used"],
         "ai_message": ai["ai_message"],
+        "ai_state": ai.get("ai_state") or ("ready" if ai["ai_used"] else "unavailable"),
         "candidate_count": len(candidates),
+        "remaining_count": len(remaining),
+        "remaining_note": remaining_note,
         "control_note": assembled.get("control_note")
         or (
             "Sales OS recommends and organises this work. It does not contact the customer "
             "or change HubSpot or Excel."
         ),
     }
+
+
+def visible_today_actions(session: Session, assembled: dict) -> list[dict]:
+    timeline = read_synthetic_timeline(session)
+    synthetic_date = timeline.current_date
+    candidates = [_with_identity(row, synthetic_date) for row in assembled.get("actions") or []]
+    stored = _sync_recommendations(session, candidates)
+    visible = []
+    for action in candidates:
+        row = stored[action["identity_key"]]
+        if not _is_visible(session, row, synthetic_date):
+            continue
+        visible.append(_present(action, row))
+    return [row for row in visible if not _background_match(row)]
+
+
+def actions_for_opportunity(session: Session, assembled: dict, refs: set[str]) -> list[dict]:
+    return [row for row in visible_today_actions(session, assembled) if row.get("opportunity_ref") in refs]
 
 
 def decide_today_action(
@@ -244,36 +273,149 @@ def _background_match(action: dict) -> bool:
 
 
 def _maybe_refine_with_model(session: Session, settings: Settings, actions: list[dict], synthetic_date: date) -> dict:
+    short = actions[:AI_LIMIT]
     fallback = {
-        "actions": actions,
+        "actions": short,
         "ai_used": False,
-        "ai_message": "No local model ran. Deterministic actions are shown from stored evidence.",
+        "ai_state": "unavailable",
+        "ai_message": "No local model ran. The short prioritised list is shown from stored evidence.",
     }
     if not actions:
         return fallback
     current = status_for(session, settings)
     if current.get("state") != "ready":
         message = current.get("message") or fallback["ai_message"]
-        return {**fallback, "ai_message": f"{message} Deterministic actions are shown from stored evidence."}
+        return {**fallback, "ai_message": f"{message} The short prioritised list is shown from stored evidence."}
     model = selected_model(session, settings)
-    prompt = _prompt(actions, synthetic_date)
-    try:
-        provider = get_provider(settings)
-        raw = provider.complete(model, prompt)
-        parsed = _json_object(raw)
-        refined = _apply_model_choice(actions, parsed)
-    except (LocalModelError, json.JSONDecodeError, ValueError, TypeError, KeyError):
+    provider = current.get("provider") or ""
+    digest = _evidence_digest(actions, synthetic_date)
+    from watson.services.ai.inference import cached_inference, start_inference
+    from watson.services.ai.runtime_config import selected_provider
+
+    provider = provider or selected_provider(settings)
+    cached = cached_inference(
+        session,
+        organisation_id=SYNTHETIC_ORG_ID,
+        task_key="today_refine",
+        digest=digest,
+        provider=provider,
+        model=model,
+    )
+    if cached is not None:
+        if cached.status == "ready":
+            stored = _stored_actions(cached.result_json)
+            refined = _apply_stored_choice(actions, stored)
+            if refined:
+                return {
+                    "actions": refined,
+                    "ai_used": True,
+                    "ai_state": "ready",
+                    "ai_message": cached.message
+                    or f"Local model {model} refined this list. Facts stay tied to stored evidence. Nothing left this machine.",
+                }
         return {
             **fallback,
-            "ai_message": "The local model did not return a usable Today list. Deterministic actions are shown from stored evidence.",
+            "ai_state": "failed",
+            "ai_message": (
+                (cached.message or "The local model did not return a usable Today list.")
+                + " The short prioritised list is shown from stored evidence."
+            ),
         }
-    if not refined:
-        return fallback
+    prompt = _prompt(actions, synthetic_date)
+
+    def validate(raw: str) -> dict:
+        parsed = _json_object(raw)
+        refined = _apply_model_choice(actions, parsed)
+        if not refined:
+            raise ValueError("unusable today list")
+        return {"actions": [_cache_row(row) for row in refined]}
+
+    state = start_inference(
+        settings,
+        organisation_id=SYNTHETIC_ORG_ID,
+        task_key="today_refine",
+        digest=digest,
+        prompt=prompt,
+        data_origin=SYNTHETIC_DATA_ORIGIN,
+        validate=validate,
+    )
+    if state == "busy":
+        return {
+            **fallback,
+            "ai_state": "busy",
+            "ai_message": "Local AI is busy with another request. The short prioritised list is shown from stored evidence.",
+        }
     return {
-        "actions": refined,
-        "ai_used": True,
-        "ai_message": f"Local model {model} refined this list. Facts stay tied to stored evidence. Nothing left this machine.",
+        **fallback,
+        "ai_state": "processing",
+        "ai_message": "Local AI is interpreting the latest evidence. The short prioritised list is shown from stored evidence.",
     }
+
+
+def _evidence_digest(actions: list[dict], synthetic_date: date) -> str:
+    from watson.services.ai.inference import evidence_hash
+
+    pack = []
+    for row in actions:
+        pack.append(
+            {
+                "id": row["id"],
+                "group": row["group"],
+                "what_to_do": row["what_to_do"],
+                "why_now": row.get("why_now") or "",
+                "evidence": row.get("evidence") or "",
+                "evidence_ids": row.get("evidence_ids") or "",
+                "next_step": row.get("next_step") or "",
+                "edited": bool(row.get("edited")),
+                "circumstances_hash": row.get("circumstances_hash") or "",
+            }
+        )
+    return evidence_hash({"date": synthetic_date.isoformat(), "actions": pack})
+
+
+def _cache_row(row: dict) -> dict:
+    return {
+        "id": row["id"],
+        "what_to_do": row["what_to_do"],
+        "why_now": row["why_now"],
+        "next_step": row["next_step"],
+        "interpretation": row.get("interpretation") or "",
+    }
+
+
+def _stored_actions(raw: str) -> list[dict]:
+    try:
+        payload = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return []
+    actions = payload.get("actions") if isinstance(payload, dict) else None
+    return actions if isinstance(actions, list) else []
+
+
+def _apply_stored_choice(actions: list[dict], stored: list[dict]) -> list[dict]:
+    by_id = {row["id"]: row for row in actions}
+    refined = []
+    seen = set()
+    for item in stored:
+        if not isinstance(item, dict):
+            continue
+        action_id = str(item.get("id") or "")
+        if action_id not in by_id or action_id in seen:
+            continue
+        base = dict(by_id[action_id])
+        if not base.get("edited"):
+            base["what_to_do"] = str(item.get("what_to_do") or base["what_to_do"]).strip() or base["what_to_do"]
+            base["why_now"] = str(item.get("why_now") or base["why_now"]).strip() or base["why_now"]
+            base["next_step"] = str(item.get("next_step") or base["next_step"]).strip() or base["next_step"]
+        base["interpretation"] = str(item.get("interpretation") or "").strip()
+        base["ai_rewritten"] = (not base.get("edited")) and (
+            base["what_to_do"] != by_id[action_id]["what_to_do"] or bool(base["interpretation"])
+        )
+        refined.append(base)
+        seen.add(action_id)
+        if len(refined) >= AI_LIMIT:
+            break
+    return refined
 
 
 def _prompt(actions: list[dict], synthetic_date: date) -> str:
@@ -286,11 +428,10 @@ def _prompt(actions: list[dict], synthetic_date: date) -> str:
                 "what_to_do": row["what_to_do"],
                 "customer_name": row["customer_name"],
                 "opportunity_name": row["opportunity_name"],
-                "why_now": row["why_now"],
-                "evidence": row["evidence"],
-                "evidence_ids": row["evidence_ids"],
-                "next_step": row["next_step"],
-                "finding_kinds": row.get("finding_kinds") or [],
+                "why_now": _clip(row.get("why_now") or "", 110),
+                "evidence": _clip(row.get("evidence") or "", 90),
+                "evidence_ids": row.get("evidence_ids") or "",
+                "next_step": _clip(row.get("next_step") or "", 90),
             }
         )
     return (
@@ -302,8 +443,15 @@ def _prompt(actions: list[dict], synthetic_date: date) -> str:
         f"Choose at most {AI_LIMIT} actions, most urgent first. "
         "Keep overdue commitments. Drop routine background items. "
         "interpretation must be labelled as inference and must not add new facts.\n"
-        + json.dumps(pack, ensure_ascii=True)
+        + json.dumps(pack, ensure_ascii=True, separators=(",", ":"))
     )
+
+
+def _clip(text: str, limit: int) -> str:
+    value = " ".join(str(text).split())
+    if len(value) <= limit:
+        return value
+    return value[: limit - 1].rstrip() + "…"
 
 
 def _apply_model_choice(actions: list[dict], parsed: dict) -> list[dict]:

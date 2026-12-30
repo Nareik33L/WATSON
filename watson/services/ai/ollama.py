@@ -44,6 +44,7 @@ class OllamaClient:
             "model": self.model,
             "stream": False,
             "messages": [{"role": "user", "content": prompt}],
+            "format": "json",
             "options": {"num_predict": self.limits.max_output_tokens},
         }
         status, raw = self._call("POST", "/api/chat", body, self.limits.timeout_seconds)

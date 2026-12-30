@@ -103,12 +103,15 @@ def serve(settings: Settings) -> None:
     server = uvicorn.Server(config)
     url = f"http://{settings.host}:{settings.port}/"
     log.info("External AI APIs: disabled")
-    chosen = settings.ollama_model or "none selected"
+    from watson.services.ai.runtime_config import selected_base_url, selected_provider
+
+    chosen = settings.ai_model or settings.ollama_model or "none selected"
     log.info(
-        "Local AI provider: %s. Model: %s at %s. The dashboard starts if nothing is running, and no model is downloaded.",
-        settings.ai_provider,
+        "Local AI provider: %s. Model: %s at %s. Deployment: %s. The dashboard starts if nothing is running, and no model is downloaded.",
+        selected_provider(settings),
         chosen,
-        settings.ollama_url,
+        selected_base_url(settings),
+        settings.ai_deployment,
     )
     log.info("HubSpot is read-only. Live customer data is stored only after disk encryption is confirmed. Excel stays disconnected.")
     log.info("Dashboard ready at %s", url)

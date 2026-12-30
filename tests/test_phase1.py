@@ -258,22 +258,30 @@ def test_server_refuses_a_public_bind():
 
 
 def test_services_do_not_call_out():
-    banned = ("httpx", "requests", "socket", "smtplib", "openai", "anthropic")
+    banned = ("httpx", "requests", "socket", "smtplib")
+    cloud_hosts = ("api.openai.com", "api.anthropic.com", "anthropic.com")
     root = Path(__file__).resolve().parents[1] / "watson" / "services"
-    local_client = root / "ai" / "ollama.py"
+    local_clients = {root / "ai" / "ollama.py", root / "ai" / "openai_compatible.py"}
     for path in root.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in banned:
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
+        for host in cloud_hosts:
+            assert host not in text, f"{path.relative_to(root)} mentions {host}"
         if "urllib" in text:
-            allowed = {local_client, root / "hubspot" / "client.py"}
+            allowed = local_clients | {root / "hubspot" / "client.py"}
             assert path in allowed, f"{path.relative_to(root)} mentions urllib"
         if path.name not in {"ollama.py", "ollama_provider.py"}:
             assert "OllamaClient" not in text, f"{path.relative_to(root)} embeds the Ollama client"
-    client_source = local_client.read_text(encoding="utf-8")
-    assert "/api/pull" not in client_source
-    assert "openai" not in client_source
-    assert "anthropic" not in client_source
+        if path.parent.name == "ai":
+            assert "/api/pull" not in text
+            assert "/models/create" not in text
+            assert "/admin/" not in text
+    for client in local_clients:
+        client_source = client.read_text(encoding="utf-8")
+        assert "api.openai.com" not in client_source
+        assert "anthropic" not in client_source
+        assert "assert_local" in client_source
 
 
 def test_failed_install_includes_pip_output(tmp_path: Path):

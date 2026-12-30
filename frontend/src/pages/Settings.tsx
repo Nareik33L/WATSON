@@ -17,6 +17,9 @@ interface SettingsPayload {
   poll_note: string;
   privacy: string[];
   ollama_model: string;
+  ai_model?: string;
+  ai_provider?: string;
+  ai_deployment?: string;
   local_model?: LocalModel;
   hubspot_token_stored?: boolean;
   hubspot_connected?: boolean;
@@ -137,6 +140,11 @@ export function SettingsPage() {
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Local model</h2>
+          <p className="mt-2 text-sm text-muted">
+            Provider {data.local_model?.provider || data.ai_provider || "ollama"}
+            {data.ai_deployment || data.local_model ? ` · ${data.ai_deployment || "development"}` : ""}.
+            Runtime and model selection stay on this machine and are not Helios sales data.
+          </p>
           <p className="mt-2 text-sm text-muted">{data.local_model?.message}</p>
           {installed.length > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">

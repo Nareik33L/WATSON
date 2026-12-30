@@ -9,6 +9,16 @@ ROOT = Path(__file__).resolve().parents[1]
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
+def _csv(value) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (list, tuple)):
+        items = value
+    else:
+        items = str(value).split(",")
+    return tuple(item.strip() for item in items if str(item).strip())
+
+
 @dataclass
 class Settings:
     host: str
@@ -22,6 +32,14 @@ class Settings:
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = ""
     ai_provider: str = "ollama"
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_deployment: str = "development"
+    ai_approved_providers: tuple[str, ...] = ()
+    ai_approved_models: tuple[str, ...] = ()
+    ai_development_providers: tuple[str, ...] = ()
+    ai_development_models: tuple[str, ...] = ()
+    ai_api_key: str = ""
 
 
 def load_settings(args) -> Settings:
@@ -53,6 +71,21 @@ def load_settings(args) -> Settings:
         data["ollama_model"] = os.environ["WATSON_OLLAMA_MODEL"]
     if os.environ.get("WATSON_AI_PROVIDER"):
         data["ai_provider"] = os.environ["WATSON_AI_PROVIDER"]
+    if os.environ.get("WATSON_AI_BASE_URL"):
+        data["ai_base_url"] = os.environ["WATSON_AI_BASE_URL"]
+    if os.environ.get("WATSON_AI_MODEL"):
+        data["ai_model"] = os.environ["WATSON_AI_MODEL"]
+    if os.environ.get("WATSON_AI_DEPLOYMENT"):
+        data["ai_deployment"] = os.environ["WATSON_AI_DEPLOYMENT"]
+    if os.environ.get("WATSON_AI_APPROVED_PROVIDERS"):
+        data["ai_approved_providers"] = os.environ["WATSON_AI_APPROVED_PROVIDERS"]
+    if os.environ.get("WATSON_AI_APPROVED_MODELS"):
+        data["ai_approved_models"] = os.environ["WATSON_AI_APPROVED_MODELS"]
+    if os.environ.get("WATSON_AI_DEVELOPMENT_PROVIDERS"):
+        data["ai_development_providers"] = os.environ["WATSON_AI_DEVELOPMENT_PROVIDERS"]
+    if os.environ.get("WATSON_AI_DEVELOPMENT_MODELS"):
+        data["ai_development_models"] = os.environ["WATSON_AI_DEVELOPMENT_MODELS"]
+    api_key = os.environ.get("WATSON_AI_API_KEY", "").strip()
 
     if getattr(args, "host", None):
         data["host"] = args.host
@@ -85,6 +118,14 @@ def load_settings(args) -> Settings:
         ollama_url=str(data.get("ollama_url") or "http://127.0.0.1:11434").strip(),
         ollama_model=str(data.get("ollama_model") or "").strip(),
         ai_provider=str(data.get("ai_provider") or "ollama").strip() or "ollama",
+        ai_base_url=str(data.get("ai_base_url") or "").strip(),
+        ai_model=str(data.get("ai_model") or data.get("ollama_model") or "").strip(),
+        ai_deployment=str(data.get("ai_deployment") or "development").strip().lower() or "development",
+        ai_approved_providers=_csv(data.get("ai_approved_providers")),
+        ai_approved_models=_csv(data.get("ai_approved_models")),
+        ai_development_providers=_csv(data.get("ai_development_providers")),
+        ai_development_models=_csv(data.get("ai_development_models")),
+        ai_api_key=api_key,
     )
 
 

@@ -15,6 +15,7 @@ import {
   type SyntheticOpportunity,
   type SyntheticRecommendation,
   type SyntheticShell,
+  type SyntheticTodayAction,
 } from "@/lib/synthetic";
 import { useApi } from "@/lib/useApi";
 
@@ -29,6 +30,7 @@ interface DetailPayload extends SyntheticShell {
   activity: SyntheticActivity[];
   recommendations: SyntheticRecommendation[];
   findings: SyntheticFinding[];
+  recommended_actions: SyntheticTodayAction[];
   review_note: string;
 }
 
@@ -50,6 +52,23 @@ export function SyntheticOpportunityDetailPage() {
       api.reload();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The match decision was not stored.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function decideAction(item: SyntheticTodayAction, decision: string) {
+    if (!item.recommendation_id) return;
+    setBusy(item.recommendation_id);
+    setError("");
+    try {
+      await sendJson(`/api/synthetic/today/actions/${item.recommendation_id}/decision`, "POST", {
+        decision,
+        defer_days: 7,
+      });
+      api.reload();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The decision could not be saved.");
     } finally {
       setBusy("");
     }
@@ -113,6 +132,31 @@ export function SyntheticOpportunityDetailPage() {
           )}
         </Card>
       </div>
+      <Card className="mt-4">
+        <h2 className="text-sm font-semibold">Recommended actions</h2>
+        <p className="mt-1 text-sm text-muted">Today shows the short prioritised list. Further actions for this opportunity stay here.</p>
+        {(data.recommended_actions || []).length ? (
+          <ul className="mt-3 space-y-4">
+            {(data.recommended_actions || []).map((item) => (
+              <li key={item.recommendation_id || item.id} className="rounded-lg border border-line p-3 text-sm">
+                <div className="font-medium">{item.what_to_do}</div>
+                {item.edited && item.original_text ? <p className="mt-1 text-xs text-muted">Original recommendation: {item.original_text}</p> : null}
+                <p className="mt-1">Why now: {item.why_now}</p>
+                <p className="mt-1">Evidence: {item.evidence}</p>
+                <p className="mt-1">Next step: {item.next_step}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "accept")}>Accept</Button>
+                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "complete")}>Mark complete</Button>
+                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "reject")}>Reject</Button>
+                  <Button disabled={!item.recommendation_id || Boolean(busy)} onClick={() => void decideAction(item, "defer")}>Defer 7 days</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-muted">No recommended action is stored for this opportunity.</p>
+        )}
+      </Card>
       <Card className="mt-4">
         <h2 className="text-sm font-semibold">Monitoring findings</h2>
         <FindingList

@@ -747,3 +747,33 @@ class SyntheticTimeline(Base):
     workbook_version: Mapped[str] = mapped_column(String(64), default="")
     released_event_ids: Mapped[list] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AiInferenceCache(Base):
+    """Validated local-AI output keyed by organisation, task, and evidence hash."""
+
+    __tablename__ = "ai_inference_cache"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    organisation_id: Mapped[str] = mapped_column(String(64), index=True)
+    task_key: Mapped[str] = mapped_column(String(64), index=True)
+    evidence_hash: Mapped[str] = mapped_column(String(64), index=True)
+    provider: Mapped[str] = mapped_column(String(64), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(32), default="ready")
+    result_json: Mapped[str] = mapped_column(Text, default="")
+    message: Mapped[str] = mapped_column(Text, default="")
+    data_origin: Mapped[str] = mapped_column(String(16), default="synthetic")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "task_key",
+            "evidence_hash",
+            "provider",
+            "model",
+            name="uq_ai_inference_cache",
+        ),
+    )

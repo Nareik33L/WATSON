@@ -46,6 +46,10 @@ def _for_opportunity(actions: list[dict], opportunity_ref: str) -> list[dict]:
     return [row for row in actions if row["opportunity_ref"] == opportunity_ref]
 
 
+def _detail_actions(client: TestClient, opportunity_ref: str) -> list[dict]:
+    return client.get(f"/api/synthetic/opportunities/{opportunity_ref}").json()["recommended_actions"]
+
+
 def test_today_is_a_prioritised_action_list_without_dashboard_totals(tmp_path: Path):
     client = _client(tmp_path)
     client.post("/api/synthetic/timeline/start")
@@ -56,6 +60,7 @@ def test_today_is_a_prioritised_action_list_without_dashboard_totals(tmp_path: P
     assert today["question"].startswith("What should I do today")
     assert "does not contact the customer" in today["control_note"]
     assert today["groups"]
+    assert len(today["actions"]) <= 8
     assert [group["id"] for group in today["groups"]] == [group_id for group_id in ("overdue", "do_today", "needs_decision") if any(item["group"] == group_id for item in today["actions"])]
     assert "totals" not in today
     assert "findings" not in today
@@ -82,20 +87,25 @@ def test_start_keeps_not_yet_due_tasks_and_field_differences_off_today(tmp_path:
     today = client.get("/api/synthetic/today").json()
     monitoring = client.get("/api/synthetic/monitoring").json()
     assert any(row["kind"] == "incomplete_task" and row["opportunity_ref"] == "syn_dl_quill_energy" for row in monitoring["findings"])
-    quill_actions = [row for row in _actions(today) if "Quill" in row["customer_name"] and "estate" in row["opportunity_name"]]
+    assert len(today["actions"]) <= 8
+    quill_actions = [row for row in _detail_actions(client, "syn_dl_quill_energy") if "estate" in row["opportunity_name"]]
     assert quill_actions
     assert all("security pack" not in row["what_to_do"].lower() for row in quill_actions)
     assert all("incomplete_task" not in row["finding_kinds"] for row in quill_actions)
-    westmere = _for_opportunity(_actions(today), "syn_dl_westmere_berth")
+    westmere = _detail_actions(client, "syn_dl_westmere_berth")
     assert westmere
     assert all(row["group"] == "needs_decision" for row in westmere)
     assert any("close date" in row["what_to_do"] for row in westmere)
-    harbour = _for_opportunity(_actions(today), "syn_dl_harbour_plant")
+    harbour = _detail_actions(client, "syn_dl_harbour_plant")
     assert any("next action" in row["what_to_do"].lower() and "match" in row["what_to_do"].lower() for row in harbour)
     assert any("deal value" in row["what_to_do"] for row in harbour)
     assert any("Redfern" in row["customer_name"] and "condition" in row["what_to_do"].lower() for row in today["actions"])
     assert any("Northline" in row["customer_name"] and "decision criteria" in row["what_to_do"].lower() for row in today["actions"])
     assert not any(group["id"] == "overdue" for group in today["groups"])
+    shown = {row["id"] for row in today["actions"]}
+    remaining = [row for row in westmere + harbour + quill_actions if row["id"] not in shown]
+    assert remaining
+    assert today["remaining_count"] >= len(remaining)
     client.close()
 
 
@@ -105,23 +115,26 @@ def test_related_findings_combine_and_overdue_work_comes_first(tmp_path: Path):
     client.post("/api/synthetic/timeline/advance", json={"days": 7})
     week = client.get("/api/synthetic/today").json()
     assert week["current_date"] == "2026-03-09"
+    assert len(week["actions"]) <= 8
     assert week["groups"][0]["id"] == "overdue"
-    quill = [row for row in week["actions"] if row["opportunity_ref"] in {"syn_dl_quill_energy", "syn_xl_quill_energy"} and row["group"] == "overdue"]
+    quill = [row for row in _detail_actions(client, "syn_dl_quill_energy") if row["group"] == "overdue"]
     assert len(quill) == 1
     assert "overdue_task" in quill[0]["finding_kinds"]
     assert "overdue_follow_up" in quill[0]["finding_kinds"]
     assert any(row["kind"] == "pricing_request" for row in client.get("/api/synthetic/monitoring").json()["findings"])
-    assert any("commercial option" in row["what_to_do"].lower() for row in week["actions"])
+    harbour_actions = _detail_actions(client, "syn_dl_harbour_plant")
+    assert any("commercial option" in row["what_to_do"].lower() for row in harbour_actions)
     harbour_missing = [
         row
-        for row in week["actions"]
-        if row["opportunity_ref"] == "syn_dl_harbour_plant" and "next action" in row["what_to_do"].lower()
+        for row in harbour_actions
+        if "next action" in row["what_to_do"].lower()
     ]
     assert harbour_missing == []
     client.post("/api/synthetic/timeline/advance", json={"days": 7})
     stale = client.get("/api/synthetic/today").json()
     assert stale["current_date"] == "2026-03-16"
-    westmere = _for_opportunity(stale["actions"], "syn_dl_westmere_berth")
+    assert len(stale["actions"]) <= 8
+    westmere = _detail_actions(client, "syn_dl_westmere_berth")
     follow = [row for row in westmere if row["group"] == "overdue"]
     decision = [row for row in westmere if row["group"] == "needs_decision"]
     assert len(follow) == 1

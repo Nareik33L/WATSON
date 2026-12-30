@@ -6,13 +6,12 @@ import re
 from sqlalchemy.orm import Session
 
 from watson.config import Settings
-from watson.dal.queries import get_setting
-from watson.db.models import Setting
 from watson.services.ai import prompts
+from watson.services.ai.approval import runtime_refusal
 from watson.services.ai.limits import limits_for
 from watson.services.ai.outputs import read_deal_assessment, read_portfolio_note
 from watson.services.ai.provider import LocalModelError, get_provider, model_is_installed
-from watson.services.audit import new_id
+from watson.services.ai.runtime_config import save_runtime, selected_base_url, selected_model_name, selected_provider
 from watson.services.recommendations import decision_history
 from watson.tenant import LIVE_ORG_ID
 
@@ -20,16 +19,18 @@ _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
 
 def current_limits(settings: Settings, model: str = ""):
-    return limits_for(settings.ai_provider, model or settings.ollama_model)
+    return limits_for(selected_provider(settings), model or settings.ai_model or settings.ollama_model)
 
 
 def status_for(session: Session, settings: Settings) -> dict:
     model = selected_model(session, settings)
     limits = current_limits(settings, model)
+    provider_name = selected_provider(settings)
     base = {
-        "provider": (settings.ai_provider or "ollama").strip().lower() or "ollama",
+        "provider": provider_name,
         "model": model,
-        "base_url": settings.ollama_url,
+        "base_url": selected_base_url(settings),
+        "deployment": (settings.ai_deployment or "development").strip().lower() or "development",
         "installed": [],
         "result": None,
         "decision_history": decision_history(session, LIVE_ORG_ID),
@@ -39,6 +40,9 @@ def status_for(session: Session, settings: Settings) -> dict:
             "timeout_seconds": limits.timeout_seconds,
         },
     }
+    refusal = runtime_refusal(settings, provider_name, model)
+    if refusal is not None:
+        return {**base, "state": refusal.state, "message": refusal.message, "installed": []}
     try:
         provider = get_provider(settings, limits)
         installed = provider.list_models()
@@ -107,10 +111,7 @@ def portfolio_note(session: Session, settings: Settings, deals: list[dict]) -> d
 
 
 def selected_model(session: Session, settings: Settings) -> str:
-    from watson.tenant import current_organisation_id
-
-    stored = get_setting(session, current_organisation_id(), "ollama_model", "").strip()
-    return stored or settings.ollama_model
+    return selected_model_name(session, settings)
 
 
 def save_model(session: Session, organisation_id: str, settings: Settings, model: str) -> str:
@@ -119,29 +120,23 @@ def save_model(session: Session, organisation_id: str, settings: Settings, model
         from watson.errors import AppError
 
         raise AppError(422, "Choose a model that is already installed. This does not download it.")
+    refusal = runtime_refusal(settings, selected_provider(settings), cleaned)
+    if refusal is not None:
+        from watson.errors import AppError
+
+        raise AppError(422, refusal.message)
     if cleaned:
         seen = status_for(session, settings)
-        if seen["state"] != "not_running" and not model_is_installed(cleaned, seen["installed"]):
+        if seen["state"] not in {"not_running", "refused"} and not model_is_installed(cleaned, seen["installed"]):
             from watson.errors import AppError
 
             raise AppError(422, "That model is not installed on this machine. Nothing was downloaded.")
-    from sqlalchemy import select
-
-    row = session.scalars(
-        select(Setting).where(Setting.organisation_id == organisation_id, Setting.key == "ollama_model")
-    ).first()
-    if row is None:
-        session.add(
-            Setting(
-                id=new_id("set"),
-                organisation_id=organisation_id,
-                key="ollama_model",
-                value=cleaned,
-            )
-        )
-    else:
-        row.value = cleaned
-    session.flush()
+    save_runtime(
+        settings,
+        provider=selected_provider(settings),
+        base_url=selected_base_url(settings),
+        model=cleaned,
+    )
     return cleaned
 
 

@@ -511,7 +511,7 @@ def patch_settings(body: SettingsPatch, request: Request, db: Session = Depends(
             actor_user_id=actor_id,
             action="update",
             entity_type="setting",
-            entity_id="ollama_model",
+            entity_id="ai_model",
             detail=f"Local model set to {chosen or 'none'}. No model was downloaded.",
         )
     if body.hubspot_token is not None:
@@ -602,7 +602,11 @@ def _settings(request: Request, db: Session) -> dict:
     org_id = current_organisation_id()
     payload = settings_payload(db, org_id, _database_name(db))
     settings = request.app.state.settings
-    payload["ollama_model"] = selected_model(db, settings)
+    chosen = selected_model(db, settings)
+    payload["ollama_model"] = chosen
+    payload["ai_model"] = chosen
+    payload["ai_provider"] = settings.ai_provider
+    payload["ai_deployment"] = settings.ai_deployment
     status = system_status(db, org_id, request.app.state.settings.database_path)
     payload["hubspot_token_stored"] = status["hubspot_token_stored"]
     payload["hubspot_connected"] = status["hubspot_connected"]
