@@ -1,12 +1,14 @@
 import { Link } from "react-router-dom";
+import { FindingList } from "@/components/synthetic/FindingList";
 import { SyntheticPage } from "@/components/synthetic/SyntheticChrome";
 import { Card, ErrorNote, Loading } from "@/components/ui";
-import type { SyntheticChange, SyntheticDiscrepancy, SyntheticRecommendation, SyntheticShell } from "@/lib/synthetic";
+import type { SyntheticChange, SyntheticDiscrepancy, SyntheticFinding, SyntheticRecommendation, SyntheticShell } from "@/lib/synthetic";
 import { useApi } from "@/lib/useApi";
 
 interface InsightsPayload extends SyntheticShell {
   discrepancies: SyntheticDiscrepancy[];
   risks: { id: string; label: string; detail: string }[];
+  findings: SyntheticFinding[];
   changes: SyntheticChange[];
   recommendations: SyntheticRecommendation[];
   note: string;
@@ -27,16 +29,11 @@ export function SyntheticInsightsPage() {
       <p className="mt-3 text-sm text-muted">{data.note}</p>
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
-          <h2 className="text-sm font-semibold">Risks on this synthetic date</h2>
-          {data.risks.length ? (
-            <ul className="mt-3 space-y-2 text-sm">
-              {data.risks.map((item) => (
-                <li key={item.id}><div className="font-medium">{item.label}</div><div className="text-muted">{item.detail}</div></li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-sm text-muted">No stale, overdue, or missing-next-action risks are stored for this date.</p>
-          )}
+          <h2 className="text-sm font-semibold">Monitoring findings on this synthetic date</h2>
+          <FindingList
+            findings={data.findings || []}
+            empty="No monitoring findings are stored for this date."
+          />
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Recommended review</h2>

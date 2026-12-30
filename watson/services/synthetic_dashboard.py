@@ -1,16 +1,14 @@
 """Synthetic dashboard read models.
 
 Every payload is scoped to org_synthetic. Helios and live rows are never mixed
-into these totals, tables, or recommendations. Deterministic monitoring findings
-remain later work. This module presents stored synthetic snapshots, activity,
-matches, discrepancies, and review recommendations.
+into these totals, tables, or recommendations. Deterministic monitoring findings are stored on org_synthetic and shown here.
+This module presents stored synthetic snapshots, activity, matches,
+discrepancies, review recommendations, and monitoring findings.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import date
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -32,7 +30,12 @@ from watson.seed.synthetic_excel import VERSIONS
 from watson.seed.synthetic_hubspot import CONTACTS
 from watson.services.isolation import IsolationError
 from watson.services.synthetic import ensure_synthetic_environment, read_synthetic_timeline
-from watson.services.synthetic_timeline import _attention, _demonstration_loaded
+from watson.services.synthetic_monitor import (
+    findings_for_opportunity,
+    list_synthetic_findings,
+    run_synthetic_monitoring,
+)
+from watson.services.synthetic_timeline import _demonstration_loaded
 from watson.tenant import (
     SYNTHETIC_DATA_ORIGIN,
     SYNTHETIC_EXCEL_SOURCE,
@@ -83,15 +86,25 @@ def synthetic_shell(session: Session) -> dict:
 def synthetic_today(session: Session) -> dict:
     shell = synthetic_shell(session)
     if not shell["loaded"]:
-        return {**shell, "attention": [], "recommendations": [], "changes": [], "totals": _empty_totals()}
+        return {
+            **shell,
+            "attention": [],
+            "findings": [],
+            "recommendations": [],
+            "changes": [],
+            "totals": _empty_totals(),
+        }
+    run_synthetic_monitoring(session)
     opportunities = _opportunity_rows(session)
     open_items = [row for row in opportunities if not row["closed"]]
     names = _opportunity_names(opportunities)
     recommendations = _with_opportunity_names(_recommendations(session), names)[:8]
     discrepancies = _open_discrepancies(session)
+    findings = list_synthetic_findings(session)
     return {
         **shell,
-        "attention": _attention(session, date.fromisoformat(shell["current_date"]), True),
+        "attention": _attention_from_findings(findings),
+        "findings": findings,
         "recommendations": recommendations,
         "changes": _with_opportunity_names(_source_changes(session), names)[:8],
         "totals": {
@@ -169,6 +182,7 @@ def synthetic_opportunity_detail(session: Session, opportunity_id: str) -> dict:
     shell = synthetic_shell(session)
     if not shell["loaded"]:
         raise IsolationError(shell["empty_message"])
+    run_synthetic_monitoring(session)
     rows = _opportunity_rows(session)
     match = next(
         (
@@ -227,6 +241,7 @@ def synthetic_opportunity_detail(session: Session, opportunity_id: str) -> dict:
             ],
             _opportunity_names(rows),
         ),
+        "findings": findings_for_opportunity(session, {hubspot_ref, excel_ref, match["id"]} - {""}),
         "review_note": "Neither HubSpot nor Excel is treated as automatically correct.",
     }
 
@@ -281,15 +296,42 @@ def synthetic_customer_detail(session: Session, customer_id: str) -> dict:
 def synthetic_insights(session: Session) -> dict:
     shell = synthetic_shell(session)
     if not shell["loaded"]:
-        return {**shell, "discrepancies": [], "risks": [], "changes": [], "recommendations": []}
+        return {
+            **shell,
+            "discrepancies": [],
+            "risks": [],
+            "findings": [],
+            "changes": [],
+            "recommendations": [],
+            "note": "",
+        }
+    run_synthetic_monitoring(session)
     names = _opportunity_names(_opportunity_rows(session))
+    findings = list_synthetic_findings(session)
     return {
         **shell,
         "discrepancies": [_discrepancy_payload(row) for row in _open_discrepancies(session)],
-        "risks": _attention(session, date.fromisoformat(shell["current_date"]), True),
+        "risks": _attention_from_findings(findings),
+        "findings": findings,
         "changes": _with_opportunity_names(_source_changes(session), names),
         "recommendations": _with_opportunity_names(_recommendations(session), names),
-        "note": "Discrepancy insights recommend review. They do not declare a winning source.",
+        "note": "Monitoring findings and discrepancy insights recommend review. They do not declare a winning source.",
+    }
+
+
+def synthetic_monitoring(session: Session, *, include_resolved: bool = False) -> dict:
+    shell = synthetic_shell(session)
+    if not shell["loaded"]:
+        return {**shell, "findings": [], "open": 0, "resolved": 0}
+    run_synthetic_monitoring(session)
+    findings = list_synthetic_findings(session, include_resolved=include_resolved)
+    open_findings = [row for row in findings if row["status"] != "resolved"]
+    return {
+        **shell,
+        "findings": findings,
+        "open": len(open_findings),
+        "resolved": sum(1 for row in list_synthetic_findings(session, include_resolved=True) if row["status"] == "resolved"),
+        "surfaced": sum(1 for row in open_findings if row["surface"]),
     }
 
 
@@ -791,6 +833,23 @@ def _pipeline_value(rows: list[dict]) -> int:
         except (TypeError, ValueError):
             continue
     return total
+
+
+def _attention_from_findings(findings: list[dict]) -> list[dict]:
+    items = []
+    for row in findings:
+        if row["category"] not in {"risk", "overdue", "warning"}:
+            continue
+        items.append(
+            {
+                "id": row["id"],
+                "label": f"{row['opportunity_name']}: {row['kind'].replace('_', ' ')}",
+                "detail": row["what_happened"],
+                "category": row["category"],
+                "opportunity_ref": row["opportunity_ref"],
+            }
+        )
+    return items
 
 
 def _empty_totals() -> dict:

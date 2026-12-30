@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { FindingList } from "@/components/synthetic/FindingList";
 import { FactBlock, SyntheticPage } from "@/components/synthetic/SyntheticChrome";
 import { Button, Card, ErrorNote, Loading, Notice, Pill } from "@/components/ui";
 import { sendJson } from "@/lib/api";
@@ -10,6 +11,7 @@ import {
   type SyntheticActivity,
   type SyntheticChange,
   type SyntheticDiscrepancy,
+  type SyntheticFinding,
   type SyntheticOpportunity,
   type SyntheticRecommendation,
   type SyntheticShell,
@@ -26,6 +28,7 @@ interface DetailPayload extends SyntheticShell {
   changes: SyntheticChange[];
   activity: SyntheticActivity[];
   recommendations: SyntheticRecommendation[];
+  findings: SyntheticFinding[];
   review_note: string;
 }
 
@@ -110,6 +113,14 @@ export function SyntheticOpportunityDetailPage() {
           )}
         </Card>
       </div>
+      <Card className="mt-4">
+        <h2 className="text-sm font-semibold">Monitoring findings</h2>
+        <FindingList
+          findings={data.findings || []}
+          empty="No monitoring finding is stored for this opportunity."
+          showResolved
+        />
+      </Card>
       <Card className="mt-4">
         <h2 className="text-sm font-semibold">Differences that need review</h2>
         {data.discrepancies.length ? (

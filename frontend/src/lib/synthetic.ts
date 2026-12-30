@@ -108,6 +108,37 @@ export interface SyntheticChange {
   engagement_note?: string;
 }
 
+export interface SyntheticFinding {
+  id: string;
+  identity_key: string;
+  kind: string;
+  category: string;
+  status: string;
+  surface: boolean;
+  opportunity_ref: string;
+  opportunity_name: string;
+  what_happened: string;
+  why_it_matters: string;
+  evidence: string;
+  evidence_ids: string;
+  action: string;
+  consequence: string;
+  facts: string;
+  possible_explanations: string;
+  first_seen_date: string;
+  last_seen_date: string;
+  resolved_date: string;
+  data_origin: string;
+  neither_source_correct: boolean;
+}
+
+export function findingTone(category: string): "good" | "warn" | "bad" | "info" | "neutral" {
+  if (category === "risk" || category === "overdue") return "bad";
+  if (category === "warning") return "warn";
+  if (category === "info") return "info";
+  return "neutral";
+}
+
 export function money(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
   const amount = typeof value === "number" ? value : Number(value);

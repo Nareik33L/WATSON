@@ -78,8 +78,34 @@ def migrate(engine: Engine) -> None:
             _add_column(connection, "synthetic_discrepancies", "supporting_evidence", "TEXT DEFAULT ''")
             _record(connection, "008_synthetic_discrepancy_evidence")
             log.info("Migration 008_synthetic_discrepancy_evidence applied")
+        if "009_synthetic_monitoring" not in applied:
+            log.info("Applying migration 009_synthetic_monitoring")
+            Base.metadata.create_all(connection)
+            for column, definition in (
+                ("identity_key", "TEXT DEFAULT ''"),
+                ("category", "TEXT DEFAULT 'warning'"),
+                ("opportunity_name", "TEXT DEFAULT ''"),
+                ("what_happened", "TEXT DEFAULT ''"),
+                ("why_it_matters", "TEXT DEFAULT ''"),
+                ("evidence", "TEXT DEFAULT ''"),
+                ("evidence_ids", "TEXT DEFAULT ''"),
+                ("action", "TEXT DEFAULT ''"),
+                ("consequence", "TEXT DEFAULT ''"),
+                ("facts", "TEXT DEFAULT ''"),
+                ("possible_explanations", "TEXT DEFAULT ''"),
+                ("circumstances_hash", "TEXT DEFAULT ''"),
+                ("surface", "INTEGER DEFAULT 1"),
+                ("first_seen_date", "TEXT DEFAULT ''"),
+                ("last_seen_date", "TEXT DEFAULT ''"),
+                ("resolved_date", "TEXT DEFAULT ''"),
+                ("data_origin", "TEXT DEFAULT 'synthetic'"),
+                ("updated_at", "TEXT"),
+            ):
+                _add_column(connection, "monitor_findings", column, definition)
+            _record(connection, "009_synthetic_monitoring")
+            log.info("Migration 009_synthetic_monitoring applied")
         else:
-            log.info("Migrations current at 008_synthetic_discrepancy_evidence")
+            log.info("Migrations current at 009_synthetic_monitoring")
 
 
 def _add_column(connection, table: str, column: str, definition: str) -> None:

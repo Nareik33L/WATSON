@@ -62,6 +62,7 @@ from watson.services.synthetic_dashboard import (
     synthetic_customer_detail,
     synthetic_customers,
     synthetic_insights,
+    synthetic_monitoring,
     synthetic_opportunities,
     synthetic_opportunity_detail,
     synthetic_shell,
@@ -69,6 +70,7 @@ from watson.services.synthetic_dashboard import (
     synthetic_today,
 )
 from watson.services.synthetic_match import confirm_suggested_match, reject_suggested_match, run_synthetic_matching
+from watson.services.synthetic_monitor import run_synthetic_monitoring
 from watson.services.synthetic_timeline import (
     advance_synthetic_demonstration,
     read_synthetic_demonstration,
@@ -183,6 +185,11 @@ def get_synthetic_insights(db: Session = Depends(get_db)) -> dict:
     return synthetic_insights(db)
 
 
+@router.get("/synthetic/monitoring")
+def get_synthetic_monitoring(include_resolved: bool = False, db: Session = Depends(get_db)) -> dict:
+    return synthetic_monitoring(db, include_resolved=include_resolved)
+
+
 @router.get("/synthetic/crm-updates")
 def get_synthetic_crm_updates(db: Session = Depends(get_db)) -> dict:
     return synthetic_crm_updates(db)
@@ -212,6 +219,7 @@ def _synthetic_match_decision(db: Session, body: SyntheticMatchDecisionIn, actio
             decided_by=body.decided_by,
         )
         run_synthetic_matching(db)
+        run_synthetic_monitoring(db)
         return {
             "ok": True,
             "organisation_id": link.organisation_id,

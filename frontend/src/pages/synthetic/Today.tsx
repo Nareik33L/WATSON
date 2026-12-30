@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
+import { FindingList } from "@/components/synthetic/FindingList";
 import { SyntheticPage } from "@/components/synthetic/SyntheticChrome";
 import { Card, ErrorNote, Loading, Pill } from "@/components/ui";
-import { money, type SyntheticRecommendation, type SyntheticShell } from "@/lib/synthetic";
+import { money, type SyntheticFinding, type SyntheticRecommendation, type SyntheticShell } from "@/lib/synthetic";
 import { useApi } from "@/lib/useApi";
 
 interface TodayPayload extends SyntheticShell {
   attention: { id: string; label: string; detail: string }[];
+  findings: SyntheticFinding[];
   recommendations: SyntheticRecommendation[];
   changes: { id: string; source_label: string; opportunity_ref: string; opportunity_name?: string; field_name: string; previous_value: string; current_value: string }[];
   totals: {
@@ -40,18 +42,11 @@ export function SyntheticTodayPage() {
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-semibold">Needs attention</h2>
-          {data.attention.length ? (
-            <ul className="mt-3 space-y-3 text-sm">
-              {data.attention.map((item) => (
-                <li key={item.id}>
-                  <div className="font-medium">{item.label}</div>
-                  <div className="text-muted">{item.detail}</div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-3 text-sm text-muted">No stale, overdue, or missing-next-action items on this synthetic date.</p>
-          )}
+          <p className="mt-1 text-xs text-muted">Warnings, risks, and overdue actions from the deterministic monitor. Unchanged findings stay listed without being treated as new.</p>
+          <FindingList
+            findings={(data.findings || []).filter((item) => item.category !== "info")}
+            empty="No warning, risk, or overdue monitoring findings are stored for this synthetic date."
+          />
         </Card>
         <Card>
           <h2 className="text-sm font-semibold">Recommended review</h2>
@@ -64,7 +59,7 @@ export function SyntheticTodayPage() {
                   </Link>
                   <p className="mt-1">{item.review_next || item.text}</p>
                   {item.facts ? <p className="mt-1 text-xs text-muted">Facts: {item.facts}</p> : null}
-                  {item.possible_explanations ? <p className="mt-1 text-xs text-muted">Possible explanations: {item.possible_explanations}</p> : null}
+                  {item.possible_explanations ? <p className="mt-1 text-xs text-muted">{item.possible_explanations.startsWith("Possible explanations") ? item.possible_explanations : `Possible explanations: ${item.possible_explanations}`}</p> : null}
                 </li>
               ))}
             </ul>

@@ -33,6 +33,7 @@ from watson.services.synthetic import (
 from watson.services.synthetic_excel import load_synthetic_excel
 from watson.services.synthetic_hubspot import load_synthetic_hubspot
 from watson.services.synthetic_match import run_synthetic_matching
+from watson.services.synthetic_monitor import run_synthetic_monitoring
 from watson.tenant import (
     SYNTHETIC_DATA_ORIGIN,
     SYNTHETIC_EXCEL_SOURCE,
@@ -84,6 +85,7 @@ def _release_due_sources(session: Session) -> None:
     load_synthetic_hubspot(session)
     load_synthetic_excel(session)
     run_synthetic_matching(session)
+    run_synthetic_monitoring(session)
     due = _due_event_ids(timeline.current_date)
     released = list(dict.fromkeys([*previously, *due]))
     timeline.released_event_ids = released
