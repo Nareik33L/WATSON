@@ -262,14 +262,17 @@ def test_services_do_not_call_out():
     cloud_hosts = ("api.openai.com", "api.anthropic.com", "anthropic.com")
     root = Path(__file__).resolve().parents[1] / "watson" / "services"
     local_clients = {root / "ai" / "ollama.py", root / "ai" / "openai_compatible.py"}
+    local_http = root / "ai" / "local_http.py"
     for path in root.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for word in banned:
+            if word == "socket" and path == local_http:
+                continue
             assert word not in text, f"{path.relative_to(root)} mentions {word}"
         for host in cloud_hosts:
             assert host not in text, f"{path.relative_to(root)} mentions {host}"
         if "urllib" in text:
-            allowed = local_clients | {root / "hubspot" / "client.py"}
+            allowed = local_clients | {root / "hubspot" / "client.py", local_http}
             assert path in allowed, f"{path.relative_to(root)} mentions urllib"
         if path.name not in {"ollama.py", "ollama_provider.py"}:
             assert "OllamaClient" not in text, f"{path.relative_to(root)} embeds the Ollama client"

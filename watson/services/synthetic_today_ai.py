@@ -303,7 +303,18 @@ def _maybe_refine_with_model(session: Session, settings: Settings, actions: list
     current = status_for(session, settings)
     if current.get("state") != "ready":
         message = current.get("message") or fallback["ai_message"]
-        return {**fallback, "ai_message": f"{message} The short prioritised list is shown from stored evidence."}
+        state = current.get("state") or "unavailable"
+        if state == "timeout":
+            ai_state = "timeout"
+        elif state == "busy":
+            ai_state = "busy"
+        else:
+            ai_state = "unavailable"
+        return {
+            **fallback,
+            "ai_state": ai_state,
+            "ai_message": f"{message} The short prioritised list is shown from stored evidence.",
+        }
     model = selected_model(session, settings)
     provider = current.get("provider") or ""
     digest = _evidence_digest(actions, synthetic_date)
@@ -331,9 +342,18 @@ def _maybe_refine_with_model(session: Session, settings: Settings, actions: list
                     "ai_message": cached.message
                     or f"Local model {model} refined this list. Facts stay tied to stored evidence. Nothing left this machine.",
                 }
+        if cached.status == "timeout":
+            return {
+                **fallback,
+                "ai_state": "timeout",
+                "ai_message": (
+                    (cached.message or "The local model timed out.")
+                    + " The short prioritised list is shown from stored evidence."
+                ),
+            }
         return {
             **fallback,
-            "ai_state": "failed",
+            "ai_state": "invalid",
             "ai_message": (
                 (cached.message or "The local model did not return a usable Today list.")
                 + " The short prioritised list is shown from stored evidence."
@@ -368,6 +388,33 @@ def _maybe_refine_with_model(session: Session, settings: Settings, actions: list
         "ai_state": "processing",
         "ai_message": "Local AI is interpreting the latest evidence. The short prioritised list is shown from stored evidence.",
     }
+
+
+def retry_today_inference(session: Session, settings: Settings) -> dict:
+    """Clear a stored timeout or invalid result so the next Today read can try once more."""
+    from watson.services.ai.inference import clear_cached_inference
+    from watson.services.ai.runtime_config import selected_provider
+    from watson.services.synthetic_dashboard import synthetic_shell, synthetic_today
+    from watson.services.synthetic_monitor import run_synthetic_monitoring
+    from watson.services.synthetic_today_actions import assemble_today_actions
+
+    shell = synthetic_shell(session)
+    if shell.get("loaded"):
+        run_synthetic_monitoring(session)
+        assembled = assemble_today_actions(session)
+        actions = visible_today_actions(session, assembled)
+        if actions:
+            timeline = read_synthetic_timeline(session)
+            digest = _evidence_digest(actions, timeline.current_date)
+            clear_cached_inference(
+                session,
+                organisation_id=SYNTHETIC_ORG_ID,
+                task_key="today_refine",
+                digest=digest,
+                provider=selected_provider(settings),
+                model=selected_model(session, settings),
+            )
+    return synthetic_today(session, settings)
 
 
 def _evidence_digest(actions: list[dict], synthetic_date: date) -> str:

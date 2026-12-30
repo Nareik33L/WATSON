@@ -1,7 +1,8 @@
 """Background local inference with validation, cache, and busy handling.
 
 Today reads the latest stored result and never waits for a model call.
-Unchanged evidence reuses the cache. One inference runs at a time.
+Unchanged evidence reuses the cache. One local generation runs at a time
+across Sales OS features.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 from watson.config import Settings
 from watson.db.models import AiInferenceCache
 from watson.db.session import make_engine, make_session_factory
+from watson.services.ai.local_http import begin_request, cancel_active_request
 from watson.services.ai.pipeline import current_limits, selected_model
 from watson.services.ai.provider import LocalModelError, get_provider
 from watson.services.ai.runtime_config import selected_provider
@@ -27,6 +29,7 @@ log = logging.getLogger("watson.ai")
 
 _lock = threading.Lock()
 _job: dict | None = None
+_sync_active = False
 
 
 def evidence_hash(payload: dict) -> str:
@@ -102,6 +105,30 @@ def store_inference(
     return row
 
 
+def clear_cached_inference(
+    session: Session,
+    *,
+    organisation_id: str,
+    task_key: str,
+    digest: str,
+    provider: str,
+    model: str,
+) -> bool:
+    row = cached_inference(
+        session,
+        organisation_id=organisation_id,
+        task_key=task_key,
+        digest=digest,
+        provider=provider,
+        model=model,
+    )
+    if row is None:
+        return False
+    session.delete(row)
+    session.flush()
+    return True
+
+
 def inference_busy(organisation_id: str, task_key: str, digest: str) -> bool:
     with _lock:
         if _job is None:
@@ -112,6 +139,32 @@ def inference_busy(organisation_id: str, task_key: str, digest: str) -> bool:
             and _job["digest"] == digest
             and _job["thread"].is_alive()
         )
+
+
+def generation_in_flight() -> bool:
+    with _lock:
+        if _sync_active:
+            return True
+        return _job is not None and _job["thread"].is_alive()
+
+
+def try_begin_sync_generation() -> bool:
+    """Take the single local-generation slot for a request-path call."""
+    global _sync_active
+    with _lock:
+        if _sync_active:
+            return False
+        if _job is not None and _job["thread"].is_alive():
+            return False
+        _sync_active = True
+        begin_request()
+        return True
+
+
+def end_sync_generation() -> None:
+    global _sync_active
+    with _lock:
+        _sync_active = False
 
 
 def start_inference(
@@ -127,6 +180,8 @@ def start_inference(
     """Start one background completion. Returns processing, busy, or the cached state."""
     global _job
     with _lock:
+        if _sync_active:
+            return "busy"
         if _job is not None and _job["thread"].is_alive():
             if (
                 _job["organisation_id"] == organisation_id
@@ -135,6 +190,7 @@ def start_inference(
             ):
                 return "processing"
             _job["cancelled"] = True
+            cancel_active_request()
             return "busy"
         job = {
             "organisation_id": organisation_id,
@@ -142,6 +198,7 @@ def start_inference(
             "digest": digest,
             "cancelled": False,
         }
+        begin_request()
         thread = threading.Thread(
             target=_run_job,
             args=(settings, job, prompt, data_origin, validate),
@@ -161,6 +218,30 @@ def wait_for_idle(timeout: float = 5) -> None:
             thread = _job["thread"]
     if thread is not None:
         thread.join(timeout)
+    deadline = timeout
+    step = 0.05
+    waited = 0.0
+    while generation_in_flight() and waited < deadline:
+        threading.Event().wait(step)
+        waited += step
+
+
+def reset_inference_state() -> None:
+    """Cancel any in-flight generation. Used by tests between cases."""
+    global _job, _sync_active
+    with _lock:
+        job = _job
+        if job is not None:
+            job["cancelled"] = True
+        _sync_active = False
+    cancel_active_request()
+    if job is not None:
+        job["thread"].join(2)
+    with _lock:
+        if _job is job:
+            _job = None
+        _sync_active = False
+    begin_request()
 
 
 def _run_job(settings: Settings, job: dict, prompt: str, data_origin: str, validate) -> None:
@@ -171,10 +252,13 @@ def _run_job(settings: Settings, job: dict, prompt: str, data_origin: str, valid
             model = selected_model(session, settings)
             provider_name = selected_provider(settings)
             limits = current_limits(settings, model)
-            status = "failed"
+            status = "invalid"
             result = None
             message = "The local model did not return a usable result."
             try:
+                if job.get("cancelled"):
+                    session.rollback()
+                    return
                 if len(prompt) > limits.max_input_chars:
                     message = (
                         f"This request is {len(prompt)} characters. The limit is {limits.max_input_chars}. "
@@ -191,18 +275,25 @@ def _run_job(settings: Settings, job: dict, prompt: str, data_origin: str, valid
                             "Nothing left this machine."
                         )
                     else:
+                        status = "invalid"
                         message = "The local model did not return a usable Today list."
             except LocalModelError as exc:
                 message = exc.message
                 result = None
-                status = "failed"
+                if exc.state == "cancelled" or job.get("cancelled"):
+                    session.rollback()
+                    return
                 if exc.state in {"not_running", "refused"}:
                     session.rollback()
                     return
+                if exc.state == "timeout":
+                    status = "timeout"
+                else:
+                    status = "invalid"
             except (json.JSONDecodeError, ValueError, TypeError, KeyError):
                 message = "The local model did not return a usable Today list."
                 result = None
-                status = "failed"
+                status = "invalid"
             if job.get("cancelled"):
                 session.rollback()
                 return

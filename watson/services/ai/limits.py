@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ProcessingLimits:
-    connect_timeout_seconds: float = 0.4
+    connect_timeout_seconds: float = 2.0
     timeout_seconds: float = 120
     max_input_chars: int = 120000
     max_output_tokens: int = 8192
@@ -20,6 +20,7 @@ class ProcessingLimits:
 def limits_for(provider: str = "ollama", model: str = "", capability: dict | None = None) -> ProcessingLimits:
     capability = capability or {}
     timeout = _float_env("WATSON_AI_TIMEOUT_SECONDS", 120)
+    list_timeout = _float_env("WATSON_AI_LIST_TIMEOUT_SECONDS", 2.0)
     max_input = _int_env("WATSON_AI_MAX_INPUT_CHARS", 0)
     max_output = _int_env("WATSON_AI_MAX_OUTPUT_TOKENS", 0)
     reported_input = _positive(capability.get("max_input_chars"))
@@ -28,7 +29,10 @@ def limits_for(provider: str = "ollama", model: str = "", capability: dict | Non
         max_input = reported_input or 120000
     if max_output <= 0:
         max_output = reported_output or 8192
+    if list_timeout <= 0:
+        list_timeout = 2.0
     return ProcessingLimits(
+        connect_timeout_seconds=list_timeout,
         timeout_seconds=timeout,
         max_input_chars=max_input,
         max_output_tokens=max_output,

@@ -7,11 +7,10 @@ download a model or call a runtime admin API.
 from __future__ import annotations
 
 import json
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, build_opener
 
 from watson.services.ai.limits import ProcessingLimits
-from watson.services.ai.ollama import _RefuseRedirect, assert_local
+from watson.services.ai.local_http import loopback_request
+from watson.services.ai.ollama import assert_local
 from watson.services.ai.provider import LocalModelError
 
 
@@ -28,10 +27,9 @@ class OpenAICompatibleClient:
         self.limits = limits
         self.api_key = api_key
         assert_local(self.base_url)
-        self._opener = build_opener(_RefuseRedirect)
 
     def installed_models(self) -> list[str]:
-        status, raw = self._call("GET", "/models", None, self.limits.connect_timeout_seconds)
+        status, raw = self._call("GET", "/models", None, self.limits.connect_timeout_seconds, listing=True)
         if status != 200:
             raise LocalModelError("error", f"The local model server returned HTTP {status} for its model list.")
         try:
@@ -83,25 +81,23 @@ class OpenAICompatibleClient:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
 
-    def _call(self, method: str, path: str, body: dict | None, timeout: float) -> tuple[int, bytes]:
+    def _call(
+        self,
+        method: str,
+        path: str,
+        body: dict | None,
+        timeout: float,
+        *,
+        listing: bool = False,
+    ) -> tuple[int, bytes]:
         data = None if body is None else json.dumps(body).encode("utf-8")
-        request = Request(
+        return loopback_request(
+            method,
             self.base_url + path,
-            data=data,
-            method=method,
-            headers=self._headers(),
+            data,
+            timeout,
+            self._headers(),
+            listing=listing,
+            cancellable=not listing,
+            runtime_label="The local model server",
         )
-        try:
-            with self._opener.open(request, timeout=timeout) as response:
-                return response.status, response.read()
-        except LocalModelError:
-            raise
-        except HTTPError as exc:
-            detail = exc.read()
-            exc.close()
-            return exc.code, detail
-        except (URLError, TimeoutError, OSError) as exc:
-            raise LocalModelError(
-                "not_running",
-                f"The local model server is not running at {self.base_url}. No model was called and no model was downloaded.",
-            ) from exc

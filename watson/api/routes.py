@@ -138,6 +138,13 @@ def get_synthetic_today(request: Request, db: Session = Depends(get_db)) -> dict
     return synthetic_today(db, request.app.state.settings)
 
 
+@router.post("/synthetic/today/retry")
+def post_synthetic_today_retry(request: Request, db: Session = Depends(get_db)) -> dict:
+    from watson.services.synthetic_today_ai import retry_today_inference
+
+    return retry_today_inference(db, request.app.state.settings)
+
+
 @router.post("/synthetic/today/actions/{recommendation_id}/decision")
 def post_synthetic_today_decision(recommendation_id: str, body: SyntheticTodayDecisionIn, db: Session = Depends(get_db)) -> dict:
     from watson.services.synthetic_today_ai import decide_today_action
@@ -643,7 +650,7 @@ def _local_note(status: dict) -> str:
         return "Choose an installed local model in Settings. Nothing will be downloaded."
     if state in {"ready", "result"} and status.get("model"):
         return f"Using the local model {status['model']}. Nothing left this machine."
-    if state in {"model_missing", "refused", "error"}:
+    if state in {"model_missing", "refused", "error", "timeout", "busy", "invalid"}:
         return str(status.get("message") or "")
     return ""
 

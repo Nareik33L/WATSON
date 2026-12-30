@@ -135,7 +135,7 @@ def _await_today(client: TestClient) -> dict:
     payload = {}
     for _ in range(40):
         payload = client.get("/api/synthetic/today").json()
-        if payload.get("ai_used") or payload.get("ai_state") in {"ready", "failed", "unavailable"}:
+        if payload.get("ai_used") or payload.get("ai_state") in {"ready", "failed", "invalid", "timeout", "unavailable"}:
             return payload
         time.sleep(0.05)
     return payload

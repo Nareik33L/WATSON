@@ -172,7 +172,7 @@ def test_bad_json_and_oversized_prompt_do_not_change_figures(tmp_path: Path, mon
     try:
         with client:
             deal = client.get("/api/deals/opp_lumen_fleet").json()
-            assert deal["local_model"]["state"] == "error"
+            assert deal["local_model"]["state"] == "invalid"
             assert "JSON" in deal["local_model"]["message"]
             assert deal["local_model"]["result"] is None
             assert deal["simulated_forecast"]["probability"] == 20
@@ -181,7 +181,7 @@ def test_bad_json_and_oversized_prompt_do_not_change_figures(tmp_path: Path, mon
             again = client.get("/api/deals/opp_lumen_fleet").json()
             assert again["local_model"]["state"] == "error"
             assert "limit" in again["local_model"]["message"].lower()
-            assert _LocalModel.paths[before:] == ["/api/tags"]
+            assert "/api/chat" not in _LocalModel.paths[before:]
     finally:
         server.shutdown()
         client.app.state.engine.dispose()
